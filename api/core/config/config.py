@@ -10,6 +10,12 @@ class Config:
     # arranca sin él.
     LOG_LEVEL = os.getenv("LOG_LEVEL")
 
+    # Credenciales de escritura para PUT /api/v1/venezuela/update-currencies (opcionales
+    # en arranque local, requeridas en runtime para autorizar QStash o llamadas manuales).
+    QSTASH_CURRENT_SIGNING_KEY = os.getenv("QSTASH_CURRENT_SIGNING_KEY")
+    QSTASH_NEXT_SIGNING_KEY = os.getenv("QSTASH_NEXT_SIGNING_KEY")
+    UPDATE_API_KEY = os.getenv("UPDATE_API_KEY")
+
     OFFICIAL_URL = os.getenv("OFFICIAL_MARKET_DATA_PROVIDER_URL")
 
     PARALLEL_MARKET_A_URL = os.getenv("MARKET_DATA_PROVIDER_A_URL")
