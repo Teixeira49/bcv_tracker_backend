@@ -24,3 +24,26 @@ os.environ.setdefault("MARKET_DATA_PROVIDER_E_URL", "http://testserver.local")
 os.environ.setdefault("MARKET_DATA_PROVIDER_F_URL", "http://testserver.local")
 os.environ.setdefault("MARKET_DATA_PROVIDER_G_URL", "http://testserver.local")
 os.environ.setdefault("MARKET_DATA_PROVIDER_H_URL", "http://testserver.local")
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _bypass_write_auth_by_default(request):
+    """Omite verify_write_access en tests existentes salvo @pytest.mark.auth_enforced."""
+    if request.node.get_closest_marker("auth_enforced"):
+        yield
+        return
+
+    import api.main as main
+    from api.core.auth.write_auth import verify_write_access
+
+    previous = main.app.dependency_overrides.get(verify_write_access)
+    main.app.dependency_overrides[verify_write_access] = lambda: None
+    try:
+        yield
+    finally:
+        if previous is None:
+            main.app.dependency_overrides.pop(verify_write_access, None)
+        else:
+            main.app.dependency_overrides[verify_write_access] = previous
