@@ -122,11 +122,27 @@ Las principales librerías utilizadas en este proyecto son:
    ```
    > Las URLs mostradas son **placeholders**. Coloca las URLs reales de los proveedores solo en tu `.env` local y en las variables del entorno de despliegue (Vercel), nunca en archivos versionados. El `.env` está en `.gitignore` y nunca se versiona (sí se versiona `.env.example`).
 
-   Variable **opcional** de configuración:
+   Variables **opcionales** de arranque (autenticación de escritura, cron con Upstash QStash y logging):
    ```env
    # Nivel de logging: DEBUG, INFO, WARNING, ERROR o CRITICAL (INFO por defecto).
    LOG_LEVEL=INFO
+
+   # Claves de firma de Upstash QStash para verificar `Upstash-Signature` en
+   # PUT /api/v1/venezuela/update-currencies (opcionales en local; requeridas en
+   # Vercel Preview y Production para que QStash pueda ejecutar el cron).
+   # QSTASH_CURRENT_SIGNING_KEY=sig_current_placeholder
+   # QSTASH_NEXT_SIGNING_KEY=sig_next_placeholder
+
+   # API key opcional para disparar PUT /api/v1/venezuela/update-currencies
+   # manualmente vía Authorization: Bearer <UPDATE_API_KEY>.
+   # UPDATE_API_KEY=your-secret-api-key-placeholder
+
+   # Solo para el script local scripts/sync_qstash_schedules.py (no leídas por la API):
+   # QSTASH_URL=https://qstash.upstash.io
+   # QSTASH_TOKEN=qstash_token_placeholder
+   # BACKEND_BASE_URL=https://tu-backend.vercel.app
    ```
+   > Si despliegas en Vercel, configura `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (y `UPDATE_API_KEY` si quieres disparos manuales) tanto en **Production** como en **Preview** para habilitar `PUT /api/v1/venezuela/update-currencies`.
 
 5. **Inicializar / migrar el esquema**:
 
