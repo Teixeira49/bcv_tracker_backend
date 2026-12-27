@@ -104,7 +104,28 @@ def custom_openapi():
         "url": "/logo_center.svg",
         "altText": "DolarTracker Logo"
     }
-    
+
+    # FastAPI agrupa dos Security() dentro de una misma dependencia como un solo
+    # objeto (AND en OpenAPI 3). En runtime aceptamos QStashSignature O
+    # BearerAuth, así que normalizamos a entradas separadas (OR en OpenAPI 3).
+    for path_item in openapi_schema.get("paths", {}).values():
+        if not isinstance(path_item, dict):
+            continue
+        for operation in path_item.values():
+            if not isinstance(operation, dict) or "security" not in operation:
+                continue
+            normalized = []
+            for req in operation["security"]:
+                if isinstance(req, dict) and "QStashSignature" in req and "BearerAuth" in req:
+                    normalized.append({"QStashSignature": req["QStashSignature"]})
+                    normalized.append({"BearerAuth": req["BearerAuth"]})
+                    for key, value in req.items():
+                        if key not in ("QStashSignature", "BearerAuth"):
+                            normalized.append({key: value})
+                else:
+                    normalized.append(req)
+            operation["security"] = normalized
+
     app.openapi_schema = openapi_schema
     return app.openapi_schema
 
@@ -185,7 +206,11 @@ try:
                     endpoint=f"{request.method} {request.url.path}",
                 )
             )
-        return error_response(message=str(exc.detail), status_code=exc.status_code)
+        return error_response(
+            message=str(exc.detail),
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):

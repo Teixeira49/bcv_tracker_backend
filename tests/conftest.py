@@ -47,3 +47,15 @@ def _bypass_write_auth_by_default(request):
             main.app.dependency_overrides.pop(verify_write_access, None)
         else:
             main.app.dependency_overrides[verify_write_access] = previous
+
+
+@pytest.fixture(autouse=True)
+def _reset_write_rate_limiter():
+    """Limpia los contadores de rate-limit antes y después de cada test."""
+    from api.core.auth.rate_limit import write_rate_limiter
+
+    write_rate_limiter.reset()
+    try:
+        yield
+    finally:
+        write_rate_limiter.reset()

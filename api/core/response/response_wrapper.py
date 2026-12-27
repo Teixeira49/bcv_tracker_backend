@@ -32,7 +32,12 @@ def api_response(data=None, detail=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS)
         content["data"] = data
     return content
 
-def error_response(message, status=c.STATUS_ERROR_MSG, status_code=c.STATUS_INTERNAL_SERVER_ERROR):
+def error_response(
+    message,
+    status=c.STATUS_ERROR_MSG,
+    status_code=c.STATUS_INTERNAL_SERVER_ERROR,
+    headers=None,
+):
     """Arma el envelope de error estándar (`ErrorResponse`): {status, message}.
 
     Mantiene la forma consistente con `api_response` para que el frontend
@@ -43,5 +48,6 @@ def error_response(message, status=c.STATUS_ERROR_MSG, status_code=c.STATUS_INTE
         content={
             "status": status,
             "message": message,
-        }
+        },
+        headers=headers,
     )
