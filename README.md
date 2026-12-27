@@ -127,6 +127,12 @@ Las principales librerías utilizadas en este proyecto son:
    # Nivel de logging: DEBUG, INFO, WARNING, ERROR o CRITICAL (INFO por defecto).
    LOG_LEVEL=INFO
 
+   # Orígenes permitidos para CORS (opcional, separados por comas). Si se omite,
+   # se permiten orígenes locales: http://localhost:3000, http://localhost:5173,
+   # http://127.0.0.1:3000 y http://127.0.0.1:5173. En Vercel (Production/Preview)
+   # configura el dominio real del frontend.
+   # CORS_ORIGINS=https://app.example.com,http://localhost:3000
+
    # Claves de firma de Upstash QStash para verificar `Upstash-Signature` en
    # PUT /api/v1/venezuela/update-currencies (opcionales en local; requeridas en
    # Vercel Preview y Production para que QStash pueda ejecutar el cron).
