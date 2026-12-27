@@ -57,7 +57,8 @@ def test_all_write_and_admin_routes_enforce_auth_and_rate_limit():
 
 
 def test_openapi_documents_security_schemes_and_401_429_responses():
-    """OpenAPI declara BearerAuth, QStashSignature, security y respuestas 401/429."""
+    """OpenAPI declara BearerAuth, QStashSignature (OR) y respuestas 401/429."""
+    main.app.openapi_schema = None
     schema = main.app.openapi()
     security_schemes = schema.get("components", {}).get("securitySchemes", {})
 
@@ -77,7 +78,10 @@ def test_openapi_documents_security_schemes_and_401_429_responses():
         (f"{c.API_V1_STR}/admin/settings/{{topic}}", "delete"),
     ]:
         operation = paths[path][method]
-        assert operation.get("security"), f"{method.upper()} {path} sin security en OpenAPI"
+        assert operation.get("security") == [
+            {"QStashSignature": []},
+            {"BearerAuth": []},
+        ], f"{method.upper()} {path} debe documentar QStashSignature O BearerAuth"
         responses = operation.get("responses", {})
         assert "401" in responses, f"{method.upper()} {path} sin respuesta 401 en OpenAPI"
         assert "429" in responses, f"{method.upper()} {path} sin respuesta 429 en OpenAPI"
