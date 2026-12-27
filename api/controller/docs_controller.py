@@ -25,7 +25,11 @@ def _static_asset_response(filename: str, media_type: str) -> FileResponse | Res
     """Sirve un asset estático desde ``api/static``, o 204 si no existe."""
     file_path = STATIC_DIR / filename
     return (
-        FileResponse(file_path, media_type=media_type)
+        FileResponse(
+            file_path,
+            media_type=media_type,
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
         if file_path.exists()
         else Response(status_code=204)
     )

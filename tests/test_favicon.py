@@ -22,6 +22,7 @@ def test_favicon_ico_is_multi_resolution():
 
     assert res.status_code == 200
     assert "icon" in res.headers["content-type"]
+    assert res.headers["cache-control"] == "public, max-age=86400"
     data = res.content
     assert data[:4] == b"\x00\x00\x01\x00"
     image_count = struct.unpack("<H", data[4:6])[0]
@@ -41,6 +42,7 @@ def test_png_favicons_serve_sharp_dimensions(path: str, expected_size: tuple[int
 
     assert res.status_code == 200
     assert res.headers["content-type"] == "image/png"
+    assert res.headers["cache-control"] == "public, max-age=86400"
     assert _png_dimensions(res.content) == expected_size
 
 
