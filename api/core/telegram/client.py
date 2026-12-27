@@ -1,0 +1,123 @@
+"""Cliente HTTP asíncrono directo para la Bot API de Telegram (vía ``httpx``)."""
+
+import os
+from typing import Any, Dict, List, Optional, Union
+
+import httpx
+
+from api.core.logging.logger import get_logger
+
+logger = get_logger("telegram")
+
+
+class TelegramBotClient:
+    """Wrapper minimalista para enviar mensajes y configurar webhooks de Telegram."""
+
+    API_BASE_URL = "https://api.telegram.org"
+
+    def __init__(
+        self,
+        token: Optional[str] = None,
+        client: Optional[httpx.AsyncClient] = None,
+        timeout: float = 10.0,
+    ):
+        self._token = token
+        self._client = client
+        self._timeout = timeout
+
+    def _resolve_token(self) -> str:
+        if self._token is not None:
+            return self._token.strip()
+        return (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+
+    async def _post(
+        self,
+        method: str,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Ejecuta una llamada a ``https://api.telegram.org/bot<TOKEN>/<method>``.
+
+        Nunca registra la URL completa ni el token en los logs para evitar
+        filtrar credenciales ante errores de red o HTTP.
+        """
+        token = self._resolve_token()
+        if not token:
+            logger.warning(
+                "Operación Telegram '%s' omitida: TELEGRAM_BOT_TOKEN no configurado.",
+                method,
+            )
+            return None
+
+        url = f"{self.API_BASE_URL}/bot{token}/{method}"
+        body = payload or {}
+        try:
+            if self._client is not None:
+                response = await self._client.post(url, json=body)
+            else:
+                async with httpx.AsyncClient(timeout=self._timeout) as client:
+                    response = await client.post(url, json=body)
+
+            if not (200 <= response.status_code < 300):
+                logger.warning(
+                    "Telegram API '%s' devolvió HTTP %s.",
+                    method,
+                    response.status_code,
+                )
+                return None
+
+            data = response.json()
+            if not data.get("ok"):
+                logger.warning(
+                    "Telegram API '%s' devolvió ok=false (%s).",
+                    method,
+                    data.get("description", "sin detalle"),
+                )
+                return None
+            return data
+        except Exception as exc:
+            # No se loggea str(exc) porque httpx puede incluir la URL con el bot token.
+            logger.warning(
+                "Error llamando a Telegram API '%s': %s.",
+                method,
+                type(exc).__name__,
+            )
+            return None
+
+    async def send_message(
+        self,
+        chat_id: Union[int, str],
+        text: str,
+        parse_mode: Optional[str] = None,
+        reply_markup: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Envía un mensaje de texto a un chat de Telegram."""
+        payload: Dict[str, Any] = {"chat_id": chat_id, "text": text}
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        return (await self._post("sendMessage", payload)) is not None
+
+    async def set_webhook(
+        self,
+        url: str,
+        secret_token: Optional[str] = None,
+    ) -> bool:
+        """Registra la URL del webhook y su secret token en Telegram."""
+        payload: Dict[str, Any] = {"url": url}
+        if secret_token:
+            payload["secret_token"] = secret_token
+        return (await self._post("setWebhook", payload)) is not None
+
+    async def get_webhook_info(self) -> Optional[Dict[str, Any]]:
+        """Obtiene el estado actual del webhook configurado en Telegram."""
+        data = await self._post("getWebhookInfo", {})
+        return data.get("result") if data else None
+
+    async def delete_webhook(self) -> bool:
+        """Elimina el webhook configurado en Telegram."""
+        return (await self._post("deleteWebhook", {})) is not None
+
+    async def set_my_commands(self, commands: List[Dict[str, str]]) -> bool:
+        """Registra los comandos visibles en el menú nativo del bot."""
+        return (await self._post("setMyCommands", {"commands": commands})) is not None
