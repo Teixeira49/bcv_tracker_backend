@@ -17,7 +17,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 *   **DolarAPI**: Agregador del dólar oficial y paralelo (USD/VES).
 *   **Exchange Monitor**: Agregador de mercados (valor propio + promedio estimado + mercados que reporta).
 ### Características Principales:
-*   **Caché inteligente**: Recuperación rápida de datos almacenados.
+*   **Caché inteligente**: Caché TTL en memoria por fuente para lecturas en vivo y respaldo persistente en base de datos.
 *   **Promediado automático**: Cálculo de valores medios en mercados volátiles.
 *   **Persistencia**: Actualización masiva de la base de datos con un solo clic.
     """
@@ -56,6 +56,18 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
     BCV_VERIFY_TLS = False
 
     HTTP_TIMEOUT = 10.0
+
+    # --- Caché en memoria (TTL por tipo de fuente) ---
+    # BCV cambia una vez al día; agregadores en minutos; paralelo/P2P en segundos.
+    CACHE_TTL_BCV_SECONDS = 1800
+
+    CACHE_TTL_AGGREGATOR_SECONDS = 300
+
+    CACHE_TTL_PARALLEL_SECONDS = 60
+
+    CACHE_TTL_CRYPTO_SECONDS = 45
+
+    CACHE_MAX_ENTRIES = 128
 
     # --- Logging ---
     # Namespace raíz de los loggers del proyecto. Todo logger se cuelga de aquí

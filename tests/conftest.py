@@ -59,3 +59,15 @@ def _reset_write_rate_limiter():
         yield
     finally:
         write_rate_limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def _reset_live_rate_cache():
+    """Limpia la caché TTL en memoria antes y después de cada test."""
+    from api.core.cache.ttl_cache import live_rate_cache
+
+    live_rate_cache.clear()
+    try:
+        yield
+    finally:
+        live_rate_cache.clear()
