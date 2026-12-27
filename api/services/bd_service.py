@@ -4,6 +4,7 @@ from typing import List
 
 from api.core.config.config import Config as c
 from ..models.bd_currency import Base, Currency, PlatformDate
+from ..models.bd_setting import AppSetting  # noqa: F401 - registra la tabla en Base.metadata
 from api.utils.constants.constants import Constants
 from api.utils.helpers.helper import Helper
 
