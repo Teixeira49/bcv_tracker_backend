@@ -16,7 +16,7 @@ from api.utils.constants.constants import Constants as c
 # (ver Constants.API_V1_STR). Aquí solo declaramos el segmento de dominio por
 # país (`/venezuela`), pensado para escalar a otros países (ej. `/argentina`)
 # bajo la misma versión. Resultado final: `/api/v1/venezuela/...`.
-router = APIRouter(prefix="/venezuela", tags=["Venezuela"])
+router = APIRouter(prefix="/venezuela")
 
 dollar_service = DollarService() # Crea una instancia de DollarService
 
@@ -60,6 +60,7 @@ async def _fetch_airtm_averaged_serialized():
 
 @router.get(
     '',
+    tags=["Venezuela | Multi-Fuente"],
     summary="Obtiene todas las tasas de cambio de múltiples fuentes en tiempo real",
     description="Realiza peticiones concurrentes a las fuentes del Banco Central de Venezuela (BCV), Yadio.io, Binance P2P, Bybit P2P y Exchange Monitor para retornar las tasas de cambio vigentes para diversas monedas (USD, EUR, USDT, USDC). Permite promediar los valores de Binance y Bybit mediante el parámetro `averaged`.",
     response_model=BaseResponse[AllCurrenciesResponseData],
@@ -111,6 +112,7 @@ async def get_all_currencies(averaged: bool = Query(False)):
 
 @router.get(
     "/bcv",
+    tags=["Venezuela | BCV"],
     summary="Obtiene todas las tasas oficiales publicadas por el Banco Central de Venezuela (BCV)",
     description="Realiza un scraping del portal oficial del BCV para obtener las tasas de cambio vigentes para el Dólar, Euro, Yuan, Lira y Rublo. Incluye la fecha de vigencia reportada por la institución.",
     response_model=BaseResponse[BcvResponseData],
@@ -132,6 +134,7 @@ async def get_bcv_currencies():
     
 @router.get(
     "/bcv/with-memory",
+    tags=["Venezuela | BCV"],
     summary="Obtiene las tasas del BCV con opción de recuperación desde la base de datos",
     description="Permite recuperar las últimas tasas del BCV almacenadas en la base de datos o forzar una actualización en vivo mediante el parámetro `update`. Es útil para reducir el tiempo de respuesta y la carga sobre el portal oficial.",
     response_model=BaseResponse[BcvResponseData],
@@ -156,6 +159,7 @@ async def get_bcv_with_memory(update: bool = Query(False)):
 
 @router.get(
     "/bcv/dollar",
+    tags=["Venezuela | BCV"],
     summary="Obtiene el valor específico del Dólar estadounidense según el BCV",
     description="Filtra y retorna únicamente la tasa de cambio oficial del Dólar (USD) publicada por el Banco Central de Venezuela.",
     response_model=BaseResponse[CurrencySchema],
@@ -177,6 +181,7 @@ async def get_bcv_dollar():
 
 @router.get(
     "/yadio",
+    tags=["Venezuela | Yadio"],
     summary="Obtiene las tasas de cambio del mercado paralelo a través de Yadio.io",
     description="Consulta la API de Yadio.io para obtener las tasas de cambio del Dólar paralelo, Euro y Bitcoin en Bolívares (VES).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -198,6 +203,7 @@ async def get_yadio_currencies():
     
 @router.get(
     "/yadio/dollar",
+    tags=["Venezuela | Yadio"],
     summary="Obtiene el valor específico del Dólar paralelo de Yadio.io",
     description="Consulta y retorna exclusivamente la tasa de cambio del Dólar paralelo (USD/VES) reportada por Yadio.io.",
     response_model=BaseResponse[CurrencySchema],
@@ -219,6 +225,7 @@ async def get_yadio_dollar():
 
 @router.get(
     "/binance",
+    tags=["Venezuela | Binance P2P"],
     summary="Obtiene las tasas de USDT y USDC de Binance P2P (Compra/Venta)",
     description="Consulta el mercado P2P de Binance para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Retorna los 4 valores (Compra USDT, Venta USDT, Compra USDC, Venta USDC).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -240,6 +247,7 @@ async def get_binance_currencies():
 
 @router.get(
     "/binance/averaged",
+    tags=["Venezuela | Binance P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en Binance P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de Binance, proporcionando una visión equilibrada del mercado cripto-fiat.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -261,6 +269,7 @@ async def get_binance_averaged():
 
 @router.get(
     "/bybit",
+    tags=["Venezuela | Bybit P2P"],
     summary="Obtiene las tasas de USDT y USDC de Bybit P2P (Compra/Venta)",
     description="Consulta el mercado P2P de Bybit para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Devuelve los pares con ofertas disponibles: si un par no tiene liquidez en ese momento (p. ej. USDC compra), se omite en vez de romper la respuesta; solo si ninguno tiene ofertas se responde 502.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -282,6 +291,7 @@ async def get_bybit_currencies():
 
 @router.get(
     "/bybit/averaged",
+    tags=["Venezuela | Bybit P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en Bybit P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de Bybit. Si un token solo tiene ofertas de un lado (compra o venta), usa el lado disponible; los tokens sin ofertas se omiten.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -303,6 +313,7 @@ async def get_bybit_averaged():
 
 @router.get(
     "/okx",
+    tags=["Venezuela | OKX P2P"],
     summary="Obtiene las tasas de USDT y USDC de OKX P2P (Compra/Venta)",
     description="Consulta el mercado P2P de OKX para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Devuelve los pares con ofertas disponibles: si un par no tiene liquidez en ese momento (p. ej. USDC compra), se omite en vez de romper la respuesta; solo si ninguno tiene ofertas se responde 502.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -324,6 +335,7 @@ async def get_okx_currencies():
 
 @router.get(
     "/okx/averaged",
+    tags=["Venezuela | OKX P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en OKX P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de OKX. Si un token solo tiene ofertas de un lado (compra o venta), usa el lado disponible; los tokens sin ofertas se omiten.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -345,6 +357,7 @@ async def get_okx_averaged():
 
 @router.get(
     "/bitget",
+    tags=["Venezuela | Bitget P2P"],
     summary="Obtiene las tasas de USDT y USDC de Bitget P2P (Compra/Venta)",
     description="Consulta el mercado P2P de Bitget para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Devuelve los pares con ofertas disponibles: si un par no tiene liquidez en ese momento (p. ej. USDC compra), se omite en vez de romper la respuesta; solo si ninguno tiene ofertas se responde 502.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -366,6 +379,7 @@ async def get_bitget_currencies():
 
 @router.get(
     "/bitget/averaged",
+    tags=["Venezuela | Bitget P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en Bitget P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de Bitget. Si un token solo tiene ofertas de un lado (compra o venta), usa el lado disponible; los tokens sin ofertas se omiten.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -387,6 +401,7 @@ async def get_bitget_averaged():
 
 @router.get(
     "/dolarapi",
+    tags=["Venezuela | DolarAPI"],
     summary="Obtiene el dólar oficial y paralelo (USD/VES) según DolarAPI",
     description="Consulta la API pública de DolarAPI (ve.dolarapi.com) para obtener el valor promedio del dólar oficial y paralelo en Bolívares (VES).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -408,6 +423,7 @@ async def get_dolarapi_currencies():
 
 @router.get(
     "/airtm",
+    tags=["Venezuela | Airtm"],
     summary="Obtiene las tasas de compra y venta del dólar (USD/VES) según Airtm",
     description="Consulta el JSON público de tasas de Airtm (rates.airtm.io) para obtener el valor de compra (agregar fondos) y venta (retirar) del dólar en Bolívares (VES).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -429,6 +445,7 @@ async def get_airtm_currencies():
 
 @router.get(
     "/airtm/averaged",
+    tags=["Venezuela | Airtm"],
     summary="Obtiene el promedio de compra y venta del dólar (USD/VES) según Airtm",
     description="Calcula el precio promedio entre la tasa de compra (agregar fondos) y de venta (retirar) del dólar en Bolívares (VES) que reporta Airtm.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -450,6 +467,7 @@ async def get_airtm_averaged():
 
 @router.get(
     "/exchange-monitor",
+    tags=["Venezuela | Exchange Monitor"],
     summary="Obtiene las tasas que reporta Exchange Monitor (valor propio, promedio y mercados)",
     description="Obtiene por scraping las tasas de Exchange Monitor para Venezuela: su valor propio, el promedio estimado y los distintos mercados que agrega (BCV, Monitor Dólar, etc.), con la fecha de actualización del sitio. Como el sitio renderiza las tasas por JavaScript, se resuelve mediante un flujo híbrido (token CSRF del HTML + endpoint de datos JSON).",
     response_model=BaseResponse[BcvResponseData],
