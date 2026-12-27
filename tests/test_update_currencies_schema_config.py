@@ -20,7 +20,12 @@ def test_populate_by_alias():
     """Se puede construir con el alias `updated_count`."""
     model = UpdateCurrenciesResponseData(message="ok", updated_count=5)
     assert model.updated_currencies == 5
-    assert model.model_dump(by_alias=True) == {"message": "ok", "updated_count": 5}
+    assert model.model_dump(by_alias=True) == {
+        "message": "ok",
+        "updated_count": 5,
+        "succeeded_markets": [],
+        "failed_markets": [],
+    }
 
 
 def test_populate_by_field_name():

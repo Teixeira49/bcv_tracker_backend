@@ -141,6 +141,10 @@ Las principales librerías utilizadas en este proyecto son:
    # QSTASH_URL=https://qstash.upstash.io
    # QSTASH_TOKEN=qstash_token_placeholder
    # BACKEND_BASE_URL=https://tu-backend.vercel.app
+
+   # Alertas de error por correo vía Resend (opcionales en local):
+   # RESEND_API_KEY=re_placeholder_api_key
+   # ALERT_EMAIL_FROM=DolarTracker Alerts <onboarding@resend.dev>
    ```
    > Si despliegas en Vercel, configura `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (y `UPDATE_API_KEY` si quieres disparos manuales) tanto en **Production** como en **Preview** para habilitar `PUT /api/v1/venezuela/update-currencies`.
 

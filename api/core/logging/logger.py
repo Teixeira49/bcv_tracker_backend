@@ -37,6 +37,12 @@ def configure_logging():
         handler.setFormatter(logging.Formatter(c.LOG_FORMAT, datefmt=c.LOG_DATE_FORMAT))
         root.addHandler(handler)
 
+    # Import diferido para evitar ciclo circular (alerts/* usa get_logger).
+    from api.core.alerts.logging_handler import AlertLoggingHandler
+
+    if not any(isinstance(h, AlertLoggingHandler) for h in root.handlers):
+        root.addHandler(AlertLoggingHandler())
+
     # No propagar al root de logging para evitar líneas duplicadas cuando
     # uvicorn ya configura su propio handler en la raíz.
     root.propagate = False

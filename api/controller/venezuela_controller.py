@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 import asyncio
 from typing import List
 from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, AllCurrenciesResponseData, UpdateCurrenciesResponseData, ErrorResponse
 from api.models.market_request import MarketSelection, DB_MODES
 
+from api.core.alerts import AlertEvent, dispatch_alert
 from api.core.auth.write_auth import verify_write_access
 from api.core.response.response_wrapper import api_response
 from api.services.dollar_services import DollarService
@@ -426,6 +427,7 @@ async def get_exchange_monitor_currencies():
     response_description="Base de datos actualizada correctamente",
     responses={
         200: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Base de datos actualizada correctamente"},
+        207: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Actualización parcial: algunas fuentes se actualizaron y otras fallaron"},
         401: {"model": ErrorResponse, "description": "No autorizado (firma QStash o Bearer token inválido o ausente)"},
         422: {"model": ErrorResponse, "description": "Body inválido (modo no permitido para el mercado, o modo 'bd-*' en update)"},
         408: {"model": ErrorResponse, "description": "Tiempo de espera agotado durante la actualización masiva"},
@@ -433,7 +435,7 @@ async def get_exchange_monitor_currencies():
         500: {"model": ErrorResponse, "description": "Error durante el proceso de actualización y guardado"}
     }
 )
-async def update_currencies(selection: MarketSelection):
+async def update_currencies(selection: MarketSelection, response: Response):
     """Persiste las tasas frescas de las fuentes según el Body por mercado.
 
     Los modos de BD (`bd-*`) no tienen sentido al persistir datos en vivo: si el
@@ -448,6 +450,28 @@ async def update_currencies(selection: MarketSelection):
                     "Mercados afectados: " + ", ".join(db_markets) + "."),
         )
     result = await dollar_service.update_from_selection(selection)
+    if result.get("failed_markets"):
+        failed = result["failed_markets"]
+        failed_names = sorted(
+            str(item.get("market", item)) if isinstance(item, dict) else str(item)
+            for item in (failed.keys() if isinstance(failed, dict) else failed)
+        )
+        await dispatch_alert(
+            AlertEvent(
+                source=",".join(failed_names),
+                error_type="PartialUpdateFailure",
+                message="Actualización parcial: fallaron fuentes en update-currencies",
+                severity="warning",
+                endpoint="PUT /api/v1/venezuela/update-currencies",
+                details={"failed_markets": failed},
+            )
+        )
+        response.status_code = status.HTTP_207_MULTI_STATUS
+        return api_response(
+            result,
+            detail=c.STATUS_PARTIAL_MSG,
+            message=c.STATUS_PARTIAL_DETAILS,
+        )
     return api_response(result)
     
 @router.post(

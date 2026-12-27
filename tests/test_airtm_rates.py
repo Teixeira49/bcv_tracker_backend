@@ -84,3 +84,17 @@ async def test_airtm_serializado_incluye_logo():
     assert len(serialized) == 2
     assert all(item["platform"] == c.AIRTM_NAME for item in serialized)
     assert all(item["platform_img"] == c.AIRTM_LOGO_URL for item in serialized)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pair_key", ["ves/usd", "vES/USD", "VES/USD"])
+async def test_airtm_acepta_distinto_casing_de_clave(pair_key):
+    """La búsqueda del par ves/usd no distingue mayúsculas/minúsculas."""
+    service = DollarService()
+    payload = {"data": {pair_key: {"addValue": 1129.76, "withdrawValue": 1063.19}}}
+    service.client.get = AsyncMock(return_value=payload)
+
+    currencies = await service.get_raw_airtm_currencies()
+
+    assert len(currencies) == 2
+    assert {cur.value for cur in currencies} == {1129.76, 1063.19}
