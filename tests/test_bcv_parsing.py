@@ -65,3 +65,69 @@ async def test_getCurrenciesByBCV_without_date_element_degrades_to_none():
 
     assert result["date"] is None
     assert len(result["currencies"]) == 5
+
+
+@pytest.mark.asyncio
+async def test_getCurrenciesByBCV_parses_thousands_separator():
+    """Tasas >= 1.000 con punto de miles y coma decimal (ej. EUR '1.012,83000642')."""
+    service = DollarService()
+    html_miles = FIXTURE.replace(b"850,12000000", b"1.012,83000642")
+    service.client.get_content = AsyncMock(return_value=html_miles)
+
+    result = await service.getCurrenciesByBCV()
+
+    by_code = {c_["code"]: c_ for c_ in result["currencies"]}
+    assert by_code["EUR"]["value"] == 1012.83000642
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("782,74", 782.74),
+        (" 1.012,83000642 ", 1012.83000642),
+        ("1.234.567,89", 1234567.89),
+        ("1.061.15", 1061.15),
+        ("1.234.567.89", 1234567.89),
+        ("1,061.15", 1061.15),
+        ("782.74", 782.74),
+        ("0", 0.0),
+    ],
+)
+def test_formatCuValue_handles_local_and_dot_formats(raw, expected):
+    """Soporta coma decimal con miles, múltiples puntos, coma de miles y enteros."""
+    from api.utils.helpers.helper import Helper
+
+    assert Helper().formatCuValue(raw) == expected
+
+
+def test_formatCuValue_invalid_string_raises_value_error():
+    """Cadenas no numéricas siguen lanzando ValueError."""
+    from api.utils.helpers.helper import Helper
+
+    with pytest.raises(ValueError):
+        Helper().formatCuValue("N/A")
+
+
+@pytest.mark.parametrize("raw", ["NaN", "nan", "Infinity", "-inf"])
+def test_formatCuValue_rejects_non_finite_values(raw):
+    """Rechaza valores NaN e infinitos para evitar datos corruptos o errores JSON."""
+    from api.utils.helpers.helper import Helper
+
+    with pytest.raises(ValueError):
+        Helper().formatCuValue(raw)
+
+
+def test_exchange_monitor_currency_parses_thousands_dot_rate():
+    """Exchange Monitor devuelve tasas >= 1.000 con punto de miles (ej. '1.061.15')."""
+    service = DollarService()
+    item = {
+        c.EM_KEY_ID: f"{c.EM_ID_PREFIX}em",
+        c.EM_KEY_NAME: "EM",
+        c.EM_KEY_NAME_LARGE: "Exchange Monitor",
+        c.EM_KEY_RATE: "1.061.15",
+    }
+
+    cur = service._build_exchange_monitor_currency(item)
+
+    assert cur.value == 1061.15
+    assert cur.platform == c.EXCHANGE_MONITOR_NAME

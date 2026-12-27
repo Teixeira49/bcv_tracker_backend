@@ -73,6 +73,18 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     STATUS_OK_DEATILS = 'Elemento retornado con exito'
 
+    STATUS_PARTIAL = 207
+
+    STATUS_PARTIAL_MSG = 'Partial'
+
+    STATUS_PARTIAL_DETAILS = 'Actualización completada parcialmente; algunas fuentes fallaron'
+
+    # Reintentos internos por fuente en update_currencies (absorbe hipos
+    # temporales sin depender de reintentos completos en QStash cuando hay 207).
+    SOURCE_MAX_RETRIES = 1
+
+    SOURCE_RETRY_DELAY = 1.0
+
     STATUS_NOT_FOUND = 404
 
     STATUS_NOT_FOUND_MSG = 'Not Found'

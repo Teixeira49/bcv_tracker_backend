@@ -35,11 +35,17 @@ class AllCurrenciesResponseData(BaseModel):
     bybit: List[CurrencySchema]
     exchange_monitor: List[CurrencySchema]
 
+class FailedMarketSchema(BaseModel):
+    market: str = Field(..., description="Mercado que falló durante la actualización")
+    error: str = Field(..., description="Descripción del error ocurrido en la fuente")
+
 class UpdateCurrenciesResponseData(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     message: str
     updated_currencies: Optional[int] = Field(None, alias="updated_count")
+    succeeded_markets: List[str] = Field(default_factory=list)
+    failed_markets: List[FailedMarketSchema] = Field(default_factory=list)
 
 class ErrorResponse(BaseModel):
     status: str = Field(..., description="Estado del error (ej. Error)")

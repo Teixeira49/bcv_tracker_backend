@@ -5,7 +5,14 @@ import asyncio
 from typing import Optional, List
 
 from api.core.client.http_client import HttpClient
-from api.core.errors.exceptions import source_guard, SourceEmptyError, SourceParsingError
+from api.core.errors.exceptions import (
+    ExternalSourceError,
+    source_guard,
+    SourceEmptyError,
+    SourceParsingError,
+    SourceTimeoutError,
+    SourceUnavailableError,
+)
 from api.models.bd_currency import Currency
 from api.models.market_request import (
     MarketName, MarketMode, MarketSelection,
@@ -432,12 +439,18 @@ class DollarService:
         """Extrae las tasas USD/VES del JSON público de Airtm (rates.airtm.io).
 
         La respuesta es ``{"data": {"ves/usd": {"addValue": .., "withdrawValue": ..}}}``.
-        ``addValue`` es la tasa para *agregar* fondos (comprar USD pagando VES →
-        Buy) y ``withdrawValue`` la de *retirar* (vender USD → VES → Sell). Si el
-        par ``ves/usd`` falta o viene incompleto, propagamos ``SourceEmptyError``
-        (502) igual que el resto de fuentes, en vez de romper con KeyError/None.
+        La clave se busca sin distinguir mayúsculas/minúsculas (Airtm ha cambiado
+        el casing, p. ej. ``"vES/USD"``). ``addValue`` es la tasa para *agregar*
+        fondos (comprar USD pagando VES → Buy) y ``withdrawValue`` la de *retirar*
+        (vender USD → VES → Sell). Si el par falta o viene incompleto, propagamos
+        ``SourceEmptyError`` (502) igual que el resto de fuentes, en vez de romper
+        con KeyError/None.
         """
-        pair = ((response or {}).get("data") or {}).get("ves/usd") or {}
+        data = (response or {}).get("data") or {}
+        pair = next(
+            (val for key, val in data.items() if key.lower() == "ves/usd"),
+            None,
+        ) or {}
         buy, sell = pair.get("addValue"), pair.get("withdrawValue")
         if buy is None or sell is None:
             raise SourceEmptyError(c.AIRTM_NAME)
@@ -690,30 +703,130 @@ class DollarService:
         # acota a valor propio + promedio).
         return currencies, date
 
+    async def _live_market_with_retry(
+        self,
+        market: MarketName,
+        mode: MarketMode,
+        max_retries: int = c.SOURCE_MAX_RETRIES,
+        retry_delay: float = c.SOURCE_RETRY_DELAY,
+    ):
+        """Consulta un mercado en vivo reintentando ante fallos temporales."""
+        attempt = 0
+        while True:
+            try:
+                return await self._live_market(market, mode)
+            except SourceTimeoutError:
+                # No reintentar timeouts para evitar duplicar la latencia (~21s)
+                # y arriesgar un timeout del gateway en serverless.
+                raise
+            except Exception as exc:
+                if attempt >= max_retries:
+                    raise
+                error_msg = exc.message if isinstance(exc, ExternalSourceError) else str(exc)
+                logger.warning(
+                    "Reintentando mercado %s (intento %d/%d) tras error: %s",
+                    market.value,
+                    attempt + 1,
+                    max_retries,
+                    error_msg,
+                )
+                attempt += 1
+                await asyncio.sleep(retry_delay)
+
     async def update_from_selection(self, selection: MarketSelection) -> dict:
         """Persiste en BD lo que indica el Body por mercado (modos en vivo).
 
         Solo los modos en vivo aplican a la actualización (persistir datos
         frescos); los modos de BD no tienen sentido aquí (el controlador los
-        rechaza antes). Ejecuta los fetch en paralelo, persiste las monedas y las
-        fechas de plataforma (BCV/EM), y devuelve el conteo persistido.
+        rechaza antes). Ejecuta los fetch en paralelo con reintento interno por
+        fuente, aísla fallos para persistir los mercados exitosos y reporta
+        ``succeeded_markets`` / ``failed_markets``. Si fallan todas las fuentes,
+        propaga el error para que el controlador responda 502 (o 408).
         """
         live = [(m, mode) for m, mode in selection.active().items() if mode in LIVE_MODES]
         if not live:
-            return {"message": "No se seleccionó ninguna fuente en vivo para actualizar.", "updated_count": 0}
+            return {
+                "message": "No se seleccionó ninguna fuente en vivo para actualizar.",
+                "updated_count": 0,
+                "succeeded_markets": [],
+                "failed_markets": [],
+            }
 
-        results = await asyncio.gather(*(self._live_market(m, mode) for m, mode in live))
+        results = await asyncio.gather(
+            *(self._live_market_with_retry(m, mode) for m, mode in live),
+            return_exceptions=True,
+        )
 
         all_currencies = []
-        for (market, _mode), (currencies, date) in zip(live, results):
+        succeeded_markets = []
+        failed_markets = []
+        first_exception = None
+
+        for (market, _mode), outcome in zip(live, results):
+            if isinstance(outcome, BaseException) and not isinstance(outcome, Exception):
+                raise outcome
+            if isinstance(outcome, Exception):
+                if isinstance(outcome, ExternalSourceError):
+                    error_msg = outcome.message
+                else:
+                    logger.error(
+                        "Error interno no controlado al actualizar mercado %s",
+                        market.value,
+                        exc_info=outcome,
+                    )
+                    error_msg = c.INTERNAL_ERROR_MSG
+                failed_markets.append({"market": market.value, "error": error_msg})
+                if first_exception is None:
+                    first_exception = outcome
+                continue
+
+            currencies, date = outcome
+            succeeded_markets.append(market.value)
             all_currencies.extend(currencies)
             if date:
                 await self.save_platform_date_async(PLATFORM_BY_MARKET[market], date)
 
-        if not all_currencies:
-            return {"message": "No se obtuvieron datos de las fuentes seleccionadas.", "updated_count": 0}
+        if not succeeded_markets and failed_markets:
+            logger.error("update_currencies falló en todas las fuentes | failed=%s", failed_markets)
+            if len(failed_markets) == 1 and isinstance(first_exception, ExternalSourceError):
+                raise first_exception
+            detail = "; ".join(f"{item['market']}: {item['error']}" for item in failed_markets)
+            raise SourceUnavailableError("todas las fuentes seleccionadas", detail=detail)
 
-        return await self.save_currencies_to_db_async(all_currencies)
+        if not all_currencies:
+            save_result = {
+                "message": "No se obtuvieron datos de las fuentes seleccionadas.",
+                "updated_count": 0,
+            }
+        else:
+            save_result = await self.save_currencies_to_db_async(all_currencies)
+
+        updated_count = save_result.get("updated_count", save_result.get("updated_currencies", 0))
+        if failed_markets:
+            message = (
+                f"Actualización parcial: {len(succeeded_markets)} fuente(s) actualizada(s), "
+                f"{len(failed_markets)} con error."
+            )
+            logger.warning(
+                "update_currencies parcial | ok=%s | failed=%s | updated=%d",
+                succeeded_markets,
+                failed_markets,
+                updated_count,
+            )
+        else:
+            message = save_result.get("message", "Tasas actualizadas correctamente.")
+            logger.info(
+                "update_currencies ok | ok=%s | updated=%d",
+                succeeded_markets,
+                updated_count,
+            )
+
+        return {
+            "message": message,
+            "updated_count": updated_count,
+            "succeeded_markets": succeeded_markets,
+            "failed_markets": failed_markets,
+        }
 
     async def read_from_selection(self, selection: MarketSelection) -> List[dict]:
         """Lee/devuelve lo que indica el Body por mercado (BD y/o en vivo).
