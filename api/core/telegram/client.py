@@ -136,11 +136,14 @@ class TelegramBotClient:
         self,
         url: str,
         secret_token: Optional[str] = None,
+        allowed_updates: Optional[List[str]] = None,
     ) -> bool:
-        """Registra la URL del webhook y su secret token en Telegram."""
+        """Registra la URL del webhook, secret token y tipos de update en Telegram."""
         payload: Dict[str, Any] = {"url": url}
         if secret_token:
             payload["secret_token"] = secret_token
+        if allowed_updates is not None:
+            payload["allowed_updates"] = list(allowed_updates)
         return (await self._post("setWebhook", payload)) is not None
 
     async def get_webhook_info(self) -> Optional[Dict[str, Any]]:
