@@ -121,7 +121,8 @@ async def test_tasas_command_reads_from_db_and_formats_grouped_rates(isolated_ra
     assert "EUR" in reply
     assert "USDT (Compra)" in reply
     assert "USDC (Venta)" in reply
-    assert "Bs. 60.50 (+1.25%)" in reply
+    assert "<code>Bs. 60.50</code>" in reply
+    assert "+1.25%" in reply
 
 
 @pytest.mark.asyncio
@@ -198,7 +199,8 @@ def test_webhook_handles_service_error_with_friendly_200_response(monkeypatch):
     send_mock.assert_awaited_once()
     sent_text = send_mock.await_args.args[1]
     assert "No se pudieron consultar las tasas" in sent_text
-    assert send_mock.await_args.kwargs == {"parse_mode": "HTML"}
+    assert send_mock.await_args.kwargs["parse_mode"] == "HTML"
+    assert "inline_keyboard" in (send_mock.await_args.kwargs["reply_markup"] or {})
 
 
 @pytest.mark.parametrize(
@@ -236,7 +238,7 @@ async def test_tasas_truncates_oversized_results_safely():
     fake_rows = [
         {
             "code": f"CUR{i}",
-            "platform": f"Plataforma <{i}>",
+            "platform": "Plataforma <0>",
             "variant": "buy",
             "value": 60.0 + i,
             "change": 0.25,

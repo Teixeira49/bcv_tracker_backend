@@ -37,7 +37,7 @@ async def verify_telegram_webhook_secret(request: Request) -> None:
 @router.post(
     "/webhook",
     summary="Recibe updates del bot de Telegram vía webhook",
-    description="Endpoint invocado por Telegram Bot API para procesar mensajes entrantes. Valida `X-Telegram-Bot-Api-Secret-Token` en modo *fail-closed* y responde a `/start`, `/help`, `/tasas`, `/dolar`, `/mercado` y texto libre con fallback amigable.",
+    description="Endpoint invocado por Telegram Bot API para procesar mensajes y `callback_query` entrantes. Valida `X-Telegram-Bot-Api-Secret-Token` en modo *fail-closed* y responde con formato HTML y teclados inline interactivos.",
     dependencies=[Depends(verify_telegram_webhook_secret)],
     response_model=BaseResponse[dict],
     status_code=status.HTTP_200_OK,
@@ -47,13 +47,49 @@ async def verify_telegram_webhook_secret(request: Request) -> None:
     },
 )
 async def telegram_webhook(request: Request):
-    """Procesa un update entrante de Telegram y despacha comandos o fallback amigable."""
+    """Procesa updates entrantes de Telegram (mensajes y ``callback_query``)."""
     try:
         payload = await request.json()
     except Exception:
         return api_response({"handled": False, "command": None})
 
     if not isinstance(payload, dict):
+        return api_response({"handled": False, "command": None})
+
+    callback_query = payload.get("callback_query")
+    if isinstance(callback_query, dict):
+        callback_id = callback_query.get("id")
+        data = callback_query.get("data")
+        cb_message = callback_query.get("message")
+        chat = cb_message.get("chat") if isinstance(cb_message, dict) else None
+        chat_id = chat.get("id") if isinstance(chat, dict) else None
+        message_id = cb_message.get("message_id") if isinstance(cb_message, dict) else None
+
+        if chat_id is not None and isinstance(data, str) and data.strip():
+            action, bot_reply = await command_handler.handle_callback(data)
+            if isinstance(message_id, int):
+                await telegram_client.edit_message_text(
+                    chat_id,
+                    message_id,
+                    bot_reply.text,
+                    parse_mode="HTML",
+                    reply_markup=bot_reply.reply_markup,
+                )
+            else:
+                await telegram_client.send_message(
+                    chat_id,
+                    bot_reply.text,
+                    parse_mode="HTML",
+                    reply_markup=bot_reply.reply_markup,
+                )
+            if callback_id:
+                await telegram_client.answer_callback_query(
+                    str(callback_id), text=bot_reply.callback_toast
+                )
+            return api_response({"handled": True, "command": action})
+
+        if callback_id:
+            await telegram_client.answer_callback_query(str(callback_id))
         return api_response({"handled": False, "command": None})
 
     handled = False
@@ -64,8 +100,13 @@ async def telegram_webhook(request: Request):
         chat_id = chat.get("id") if isinstance(chat, dict) else None
         text = message.get("text")
         if chat_id is not None and isinstance(text, str) and text.strip():
-            command, reply_text = await command_handler.handle_text(text)
-            await telegram_client.send_message(chat_id, reply_text, parse_mode="HTML")
+            command, bot_reply = await command_handler.handle_message(text)
+            await telegram_client.send_message(
+                chat_id,
+                bot_reply.text,
+                parse_mode="HTML",
+                reply_markup=bot_reply.reply_markup,
+            )
             handled = True
 
     return api_response({"handled": handled, "command": command})
