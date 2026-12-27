@@ -69,7 +69,9 @@ def test_telegram_webhook_handles_start_command(monkeypatch, text: str):
 
     assert res.status_code == 200
     assert res.json()["data"] == {"handled": True, "command": "/start"}
-    send_mock.assert_awaited_once_with(987654321, tg_ctrl.WELCOME_MESSAGE)
+    send_mock.assert_awaited_once_with(
+        987654321, tg_ctrl.WELCOME_MESSAGE, parse_mode="HTML"
+    )
 
 
 @pytest.mark.parametrize(
@@ -77,11 +79,11 @@ def test_telegram_webhook_handles_start_command(monkeypatch, text: str):
     [
         {"update_id": 10},
         {"update_id": 11, "message": {"chat": {"id": 123}}},
-        {"update_id": 12, "message": {"chat": {"id": 123}, "text": "hola mundo"}},
+        {"update_id": 12, "message": {"chat": {"id": 123}, "text": "   "}},
     ],
 )
 def test_telegram_webhook_ignores_non_start_updates_gracefully(monkeypatch, payload: dict):
-    """Updates sin /start responden 200 (handled=False) sin fallar ni enviar mensaje."""
+    """Updates sin mensaje o con texto vacío responden 200 (handled=False) sin enviar mensaje."""
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret-123")
     send_mock = AsyncMock(return_value=True)
     monkeypatch.setattr(tg_ctrl.telegram_client, "send_message", send_mock)
@@ -149,3 +151,4 @@ def test_register_telegram_webhook_dry_run_without_token(monkeypatch, capsys):
     assert exit_code == 0
     assert "[DRY-RUN]" in out
     assert "https://example.com/telegram/webhook" in out
+    assert "setMyCommands" in out
