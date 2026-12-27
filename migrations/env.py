@@ -42,6 +42,7 @@ if config.config_file_name is not None:
 # modelos de la app, de modo que `alembic revision --autogenerate` detecte
 # cambios reales del esquema (tablas currencies y platform_dates).
 from api.models.bd_currency import Base  # noqa: E402
+from api.models.bd_setting import AppSetting  # noqa: F402, F401
 
 target_metadata = Base.metadata
 
