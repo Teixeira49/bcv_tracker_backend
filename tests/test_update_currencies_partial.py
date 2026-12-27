@@ -74,20 +74,51 @@ def test_all_sources_fail_returns_502_without_saving(monkeypatch):
 
 
 def test_single_source_timeout_preserves_408(monkeypatch):
-    """Si la única fuente solicitada da timeout, conserva el código 408."""
-    monkeypatch.setattr(
-        svc,
-        "get_raw_airtm_currencies",
-        AsyncMock(side_effect=SourceTimeoutError(c.AIRTM_NAME)),
-    )
+    """Si la única fuente solicitada da timeout, conserva 408 y no reintenta."""
+    airtm_mock = AsyncMock(side_effect=SourceTimeoutError(c.AIRTM_NAME))
+    monkeypatch.setattr(svc, "get_raw_airtm_currencies", airtm_mock)
     save_mock = AsyncMock()
     monkeypatch.setattr(svc, "save_currencies_to_db_async", save_mock)
-    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep_mock)
 
     resp = client.put(UPDATE, json={"markets": {"airtm": "todas"}})
 
     assert resp.status_code == 408
     save_mock.assert_not_awaited()
+    assert airtm_mock.await_count == 1
+    sleep_mock.assert_not_awaited()
+
+
+def test_unhandled_internal_exception_is_sanitized_in_207(monkeypatch):
+    """Excepciones internas no controladas no filtran str(exc) al cliente."""
+    bcv_currency = svc.createCurrency("USD", "Dolar", 50.0, c.BCV_NAME)
+    monkeypatch.setattr(
+        svc,
+        "get_raw_bcv_currencies",
+        AsyncMock(return_value={"date": "2026-12-26", "currencies": [bcv_currency]}),
+    )
+    monkeypatch.setattr(
+        svc,
+        "get_raw_airtm_currencies",
+        AsyncMock(side_effect=RuntimeError("secret sql path /var/lib/db")),
+    )
+    monkeypatch.setattr(
+        svc,
+        "save_currencies_to_db_async",
+        AsyncMock(return_value={"message": "ok", "updated_count": 1}),
+    )
+    monkeypatch.setattr(svc, "save_platform_date_async", AsyncMock())
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+
+    resp = client.put(UPDATE, json={"markets": {"bcv": "todas", "airtm": "todas"}})
+
+    assert resp.status_code == 207
+    body = resp.json()
+    assert body["data"]["failed_markets"] == [
+        {"market": "airtm", "error": c.INTERNAL_ERROR_MSG}
+    ]
+    assert "secret sql path" not in resp.text
 
 
 def test_internal_retry_recovers_and_returns_200(monkeypatch):

@@ -10,6 +10,7 @@ from api.core.errors.exceptions import (
     source_guard,
     SourceEmptyError,
     SourceParsingError,
+    SourceTimeoutError,
     SourceUnavailableError,
 )
 from api.models.bd_currency import Currency
@@ -714,10 +715,14 @@ class DollarService:
         while True:
             try:
                 return await self._live_market(market, mode)
+            except SourceTimeoutError:
+                # No reintentar timeouts para evitar duplicar la latencia (~21s)
+                # y arriesgar un timeout del gateway en serverless.
+                raise
             except Exception as exc:
                 if attempt >= max_retries:
                     raise
-                error_msg = getattr(exc, "message", None) or str(exc)
+                error_msg = exc.message if isinstance(exc, ExternalSourceError) else str(exc)
                 logger.warning(
                     "Reintentando mercado %s (intento %d/%d) tras error: %s",
                     market.value,
@@ -761,7 +766,15 @@ class DollarService:
             if isinstance(outcome, BaseException) and not isinstance(outcome, Exception):
                 raise outcome
             if isinstance(outcome, Exception):
-                error_msg = getattr(outcome, "message", None) or str(outcome)
+                if isinstance(outcome, ExternalSourceError):
+                    error_msg = outcome.message
+                else:
+                    logger.error(
+                        "Error interno no controlado al actualizar mercado %s",
+                        market.value,
+                        exc_info=outcome,
+                    )
+                    error_msg = c.INTERNAL_ERROR_MSG
                 failed_markets.append({"market": market.value, "error": error_msg})
                 if first_exception is None:
                     first_exception = outcome

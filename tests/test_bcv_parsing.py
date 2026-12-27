@@ -108,6 +108,15 @@ def test_formatCuValue_invalid_string_raises_value_error():
         Helper().formatCuValue("N/A")
 
 
+@pytest.mark.parametrize("raw", ["NaN", "nan", "Infinity", "-inf"])
+def test_formatCuValue_rejects_non_finite_values(raw):
+    """Rechaza valores NaN e infinitos para evitar datos corruptos o errores JSON."""
+    from api.utils.helpers.helper import Helper
+
+    with pytest.raises(ValueError):
+        Helper().formatCuValue(raw)
+
+
 def test_exchange_monitor_currency_parses_thousands_dot_rate():
     """Exchange Monitor devuelve tasas >= 1.000 con punto de miles (ej. '1.061.15')."""
     service = DollarService()

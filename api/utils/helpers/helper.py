@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -47,7 +48,10 @@ class Helper:
         elif cleaned.count(".") > 1:
             parts = cleaned.split(".")
             cleaned = "".join(parts[:-1]) + "." + parts[-1]
-        return float(cleaned)
+        parsed = float(cleaned)
+        if not math.isfinite(parsed):
+            raise ValueError(f"Valor numérico no finito: {value!r}")
+        return parsed
 
     def rate_of_change(self, previous, current) -> float:
         """Calcula la variación porcentual (ROC) entre dos valores.
