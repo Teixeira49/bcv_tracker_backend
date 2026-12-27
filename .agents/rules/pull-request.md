@@ -252,6 +252,7 @@ Describa las pruebas que ejecutó para verificar los cambios. Proporcione instru
 - [ ] Mis cambios pasan el build y lint del proyecto localmente
 - [ ] He agregado pruebas que prueban que mi solución es efectiva o que mi función funciona
 - [ ] Si agregué o modifiqué un endpoint o una fuente de tasa, incluí sus tests en este mismo PR (ver `test-coverage.md`)
+- [ ] Si agregué o modifiqué un endpoint de escritura o `/api/v1/admin/*`, lo protegí con `enforce_write_rate_limit` y `verify_write_access` y documenté `401`/`429` en OpenAPI (ver `write-endpoint-protection.md`)
 - [ ] Las pruebas unitarias nuevas y existentes pasan localmente con mis cambios
 - [ ] La suite `pytest` corre en verde en CI (`.github/workflows/tests.yml`)
 ```
