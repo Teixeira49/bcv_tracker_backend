@@ -6,6 +6,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import ValidationError
 
+from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
 from api.core.response.response_wrapper import api_response
 from api.models.schemas import BaseResponse, ErrorResponse
@@ -22,14 +23,18 @@ from api.services import settings_service
 router = APIRouter(
     prefix="/admin/settings",
     tags=["Admin | Settings"],
-    dependencies=[Depends(verify_write_access)],
+    dependencies=[Depends(enforce_write_rate_limit), Depends(verify_write_access)],
 )
 
 _AUTH_RESPONSE = {
     401: {
         "model": ErrorResponse,
         "description": "No autorizado (firma QStash o Bearer token inválido o ausente)",
-    }
+    },
+    429: {
+        "model": ErrorResponse,
+        "description": "Demasiadas peticiones de escritura",
+    },
 }
 
 

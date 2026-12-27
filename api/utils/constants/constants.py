@@ -93,6 +93,19 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     STATUS_REQUEST_TIMEOUT_MSG = 'Request Timeout'
 
+    STATUS_TOO_MANY_REQUESTS = 429
+
+    STATUS_TOO_MANY_REQUESTS_MSG = 'Too Many Requests'
+
+    # --- Rate-limit de endpoints de escritura ---
+    WRITE_RATE_LIMIT_MAX_REQUESTS = 10
+
+    WRITE_RATE_LIMIT_WINDOW_SECONDS = 60
+
+    WRITE_RATE_LIMIT_EXCEEDED_MSG = (
+        'Demasiadas peticiones de escritura. Intenta nuevamente más tarde.'
+    )
+
     STATUS_BAD_GATEWAY = 502
 
     STATUS_BAD_GATEWAY_MSG = 'Bad Gateway'
