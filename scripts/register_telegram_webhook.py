@@ -27,6 +27,7 @@ if str(REPO_ROOT) not in sys.path:
 from api.core.telegram import BOT_COMMANDS, TelegramBotClient
 
 WEBHOOK_PATH = "/telegram/webhook"
+DEFAULT_ALLOWED_UPDATES = ["message", "callback_query"]
 
 
 def build_webhook_url(base_url: str) -> str:
@@ -80,9 +81,11 @@ async def _run_async(args: argparse.Namespace) -> int:
         webhook_url = build_webhook_url(base_url)
         has_secret = bool((os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip())
         commands_list = ", ".join(f"/{item['command']}" for item in BOT_COMMANDS)
+        allowed_str = ",".join(DEFAULT_ALLOWED_UPDATES)
         print(
             f"[DRY-RUN] POST setWebhook -> url={webhook_url} "
-            f"(secret_token={'configured' if has_secret else 'missing'})"
+            f"(secret_token={'configured' if has_secret else 'missing'}, "
+            f"allowed_updates={allowed_str})"
         )
         print(
             f"[DRY-RUN] POST setMyCommands -> {len(BOT_COMMANDS)} comandos ({commands_list})"
@@ -120,7 +123,11 @@ async def _run_async(args: argparse.Namespace) -> int:
     base_url = _require_env("BACKEND_BASE_URL")
     webhook_url = build_webhook_url(base_url)
 
-    ok = await client.set_webhook(url=webhook_url, secret_token=secret)
+    ok = await client.set_webhook(
+        url=webhook_url,
+        secret_token=secret,
+        allowed_updates=DEFAULT_ALLOWED_UPDATES,
+    )
     if not ok:
         print("No se pudo registrar el webhook en Telegram.", file=sys.stderr)
         return 1

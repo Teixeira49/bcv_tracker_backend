@@ -154,4 +154,59 @@ def test_register_telegram_webhook_dry_run_without_token(monkeypatch, capsys):
     assert exit_code == 0
     assert "[DRY-RUN]" in out
     assert "https://example.com/telegram/webhook" in out
+    assert "allowed_updates=message,callback_query" in out
     assert "setMyCommands" in out
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_client_set_webhook_includes_allowed_updates():
+    """set_webhook incluye allowed_updates en el payload JSON cuando se especifica."""
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["body"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(200, json={"ok": True, "result": True})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as mock_client:
+        bot = TelegramBotClient(token="123:abc", client=mock_client)
+        ok = await bot.set_webhook(
+            url="https://example.com/telegram/webhook",
+            secret_token="sec",
+            allowed_updates=["message", "callback_query"],
+        )
+
+    assert ok is True
+    assert captured["url"] == "https://api.telegram.org/bot123:abc/setWebhook"
+    assert captured["body"] == {
+        "url": "https://example.com/telegram/webhook",
+        "secret_token": "sec",
+        "allowed_updates": ["message", "callback_query"],
+    }
+
+
+def test_register_telegram_webhook_sends_default_allowed_updates(monkeypatch, capsys):
+    """El registro estándar envía DEFAULT_ALLOWED_UPDATES a set_webhook."""
+    monkeypatch.setattr(register_script, "load_dotenv", lambda **kw: False)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:abc")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "sec")
+    monkeypatch.setenv("BACKEND_BASE_URL", "https://example.com")
+
+    set_webhook_mock = AsyncMock(return_value=True)
+    set_commands_mock = AsyncMock(return_value=True)
+    monkeypatch.setattr(register_script.TelegramBotClient, "set_webhook", set_webhook_mock)
+    monkeypatch.setattr(
+        register_script.TelegramBotClient, "set_my_commands", set_commands_mock
+    )
+
+    exit_code = register_script.main([])
+    out = capsys.readouterr().out
+
+    assert exit_code == 0
+    assert "Webhook y menú nativo registrados correctamente" in out
+    set_webhook_mock.assert_awaited_once_with(
+        url="https://example.com/telegram/webhook",
+        secret_token="sec",
+        allowed_updates=register_script.DEFAULT_ALLOWED_UPDATES,
+    )
+    set_commands_mock.assert_awaited_once()
