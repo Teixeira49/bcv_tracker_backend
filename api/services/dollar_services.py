@@ -432,12 +432,18 @@ class DollarService:
         """Extrae las tasas USD/VES del JSON público de Airtm (rates.airtm.io).
 
         La respuesta es ``{"data": {"ves/usd": {"addValue": .., "withdrawValue": ..}}}``.
-        ``addValue`` es la tasa para *agregar* fondos (comprar USD pagando VES →
-        Buy) y ``withdrawValue`` la de *retirar* (vender USD → VES → Sell). Si el
-        par ``ves/usd`` falta o viene incompleto, propagamos ``SourceEmptyError``
-        (502) igual que el resto de fuentes, en vez de romper con KeyError/None.
+        La clave se busca sin distinguir mayúsculas/minúsculas (Airtm ha cambiado
+        el casing, p. ej. ``"vES/USD"``). ``addValue`` es la tasa para *agregar*
+        fondos (comprar USD pagando VES → Buy) y ``withdrawValue`` la de *retirar*
+        (vender USD → VES → Sell). Si el par falta o viene incompleto, propagamos
+        ``SourceEmptyError`` (502) igual que el resto de fuentes, en vez de romper
+        con KeyError/None.
         """
-        pair = ((response or {}).get("data") or {}).get("ves/usd") or {}
+        data = (response or {}).get("data") or {}
+        pair = next(
+            (val for key, val in data.items() if key.lower() == "ves/usd"),
+            None,
+        ) or {}
         buy, sell = pair.get("addValue"), pair.get("withdrawValue")
         if buy is None or sell is None:
             raise SourceEmptyError(c.AIRTM_NAME)
