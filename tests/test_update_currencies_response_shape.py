@@ -32,7 +32,7 @@ def test_success_path_uses_updated_count(monkeypatch):
 
     data = client.put(UPDATE, json=ONLY_BCV).json()["data"]
 
-    assert set(data.keys()) == {"message", "updated_count"}
+    assert set(data.keys()) == {"message", "updated_count", "succeeded_markets", "failed_markets"}
     assert data["updated_count"] == 1
 
 
@@ -43,7 +43,7 @@ def test_empty_path_uses_same_shape(monkeypatch):
 
     data = client.put(UPDATE, json=ONLY_BCV).json()["data"]
 
-    assert set(data.keys()) == {"message", "updated_count"}
+    assert set(data.keys()) == {"message", "updated_count", "succeeded_markets", "failed_markets"}
     assert data["updated_count"] == 0
 
 
