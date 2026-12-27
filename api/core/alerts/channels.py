@@ -1,6 +1,8 @@
 """Canales de notificación extensibles para alertas de error."""
 
 from abc import ABC, abstractmethod
+import html
+import json
 import os
 from typing import Any, Dict, Optional
 
@@ -8,6 +10,7 @@ import httpx
 
 from api.core.alerts.models import AlertEvent
 from api.core.logging.logger import get_logger
+from api.core.telegram import TelegramBotClient
 from api.utils.helpers.helper import Helper
 from api.utils.html.alert_email_html import alert_email_html
 
@@ -99,4 +102,72 @@ class ResendEmailAlertChannel(AlertChannel):
             return False
         except Exception as exc:
             logger.warning("Error enviando alerta por correo vía Resend: %s", exc)
+            return False
+
+
+class TelegramAlertChannel(AlertChannel):
+    """Canal de alertas en vivo vía Telegram Bot API (``alerts.telegram``)."""
+
+    topic = "alerts.telegram"
+    MAX_MESSAGE_LENGTH = 4000
+    _SEVERITY_BADGE = {
+        "warning": "⚠️ WARNING",
+        "error": "🔴 ERROR",
+        "critical": "🚨 CRITICAL",
+    }
+
+    def __init__(self, client: Optional[TelegramBotClient] = None):
+        self._client = client if client is not None else TelegramBotClient()
+
+    def _format_message(self, event: AlertEvent) -> str:
+        """Formatea la alerta en HTML válido y acotado para Telegram."""
+        badge = self._SEVERITY_BADGE.get(event.severity, f"🔴 {event.severity.upper()}")
+        timestamp = event.timestamp or Helper().getZoneTime().isoformat()
+        lines = [
+            f"<b>DolarTracker | {html.escape(badge)}</b>",
+            f"<b>Fuente:</b> {html.escape(event.source)}",
+            f"<b>Tipo:</b> <code>{html.escape(event.error_type)}</code>",
+        ]
+        if event.endpoint:
+            lines.append(f"<b>Endpoint:</b> <code>{html.escape(event.endpoint)}</code>")
+        lines.append(f"<b>Fecha:</b> {html.escape(timestamp)}")
+
+        header = "\n".join(lines)
+        raw_msg = (event.message or "").strip()
+        if len(raw_msg) > 1200:
+            raw_msg = raw_msg[:1197] + "..."
+        body = f"{header}\n\n<b>Mensaje:</b>\n{html.escape(raw_msg)}"
+
+        if event.details:
+            raw_details = json.dumps(event.details, ensure_ascii=False, indent=2, default=str)
+            if len(raw_details) > 1500:
+                raw_details = raw_details[:1497] + "..."
+            candidate = f"{body}\n\n<b>Detalles:</b>\n<pre>{html.escape(raw_details)}</pre>"
+            if len(candidate) <= self.MAX_MESSAGE_LENGTH:
+                return candidate
+
+        if len(body) <= self.MAX_MESSAGE_LENGTH:
+            return body
+
+        # Recorte de respaldo sin etiquetas abiertas para no romper el parse_mode HTML.
+        budget = max(100, self.MAX_MESSAGE_LENGTH - len(header) - 40)
+        trimmed = html.escape(raw_msg[:budget])
+        return f"{header}\n\n<b>Mensaje:</b>\n{trimmed}..."
+
+    async def send(self, event: AlertEvent, config: Dict[str, Any]) -> bool:
+        """Envía la alerta al ``chat_id`` configurado sin propagar excepciones."""
+        chat_id = str(config.get("chat_id") or "").strip()
+        if not chat_id:
+            logger.warning("Alerta por Telegram omitida: falta 'chat_id' en alerts.telegram.")
+            return False
+
+        try:
+            sent = await self._client.send_message(
+                chat_id=chat_id,
+                text=self._format_message(event),
+                parse_mode="HTML",
+            )
+            return bool(sent)
+        except Exception as exc:
+            logger.warning("Error enviando alerta por Telegram: %s", type(exc).__name__)
             return False
