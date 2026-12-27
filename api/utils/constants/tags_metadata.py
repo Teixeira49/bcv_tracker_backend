@@ -8,6 +8,10 @@ tags_metadata = [
         "description": "Operaciones de persistencia y gestión de histórico de tasas en la base de datos.",
     },
     {
+        "name": "Admin | Settings",
+        "description": "Endpoints internos protegidos para gestionar configuraciones dinámicas por tópico en `app_settings`.",
+    },
+    {
         "name": "Root",
         "description": "Página de inicio y bienvenida de la API.",
     },
