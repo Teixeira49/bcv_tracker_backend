@@ -1,9 +1,21 @@
 import json
+import os
 from contextlib import asynccontextmanager
+from typing import Optional, Set
+from urllib.parse import urlparse
 
 import httpx
 
 from api.utils.constants.constants import Constants as c
+
+
+def _configured_bcv_host() -> Optional[str]:
+    """Extrae el hostname configurado para el BCV (en minúsculas), si existe."""
+    raw_url = (os.getenv("OFFICIAL_MARKET_DATA_PROVIDER_URL") or "").strip()
+    if not raw_url:
+        return None
+    hostname = urlparse(raw_url).hostname
+    return hostname.lower() if hostname else None
 
 
 class HttpClient:
@@ -27,12 +39,34 @@ class HttpClient:
     modo que la desactivación de TLS no se filtra al resto de fuentes.
     """
 
-    def __init__(self, timeout: float = c.HTTP_TIMEOUT):
+    def __init__(
+        self,
+        timeout: float = c.HTTP_TIMEOUT,
+        insecure_hosts: Optional[Set[str]] = None,
+    ):
         self._timeout = httpx.Timeout(timeout)
         # Clientes compartidos a nivel de app (los inyecta el lifespan). None
         # hasta que se configuren; en ese caso se cae a clientes efímeros.
         self._shared_secure = None
         self._shared_insecure = None
+        # Hosts explícitos donde se permite verify=False; si es None se usa el
+        # host configurado del BCV (OFFICIAL_MARKET_DATA_PROVIDER_URL).
+        self._insecure_hosts = (
+            {h.lower() for h in insecure_hosts}
+            if insecure_hosts is not None
+            else None
+        )
+
+    def _is_insecure_allowed(self, url: str) -> bool:
+        """Indica si ``url`` pertenece al único host donde se permite omitir TLS."""
+        hostname = urlparse(str(url)).hostname
+        if not hostname:
+            return False
+        target = hostname.lower()
+        if self._insecure_hosts is not None:
+            return target in self._insecure_hosts
+        bcv_host = _configured_bcv_host()
+        return bcv_host is not None and target == bcv_host
 
     def set_shared_clients(self, secure=None, insecure=None):
         """Registra los ``AsyncClient`` compartidos de la app (keep-alive).
@@ -64,7 +98,7 @@ class HttpClient:
         if shared is not None:
             yield shared
         else:
-            async with httpx.AsyncClient(verify=(c.VERIFY if insecure else True)) as ephemeral:
+            async with httpx.AsyncClient(verify=(c.BCV_VERIFY_TLS if insecure else True)) as ephemeral:
                 yield ephemeral
 
     async def get(self, url, params=None, headers=None, client=None):
@@ -139,6 +173,12 @@ class HttpClient:
         else:
             # httpx expone `verify` a nivel de cliente, no por request.
             verify_flag = True if verify is None else verify
+            if verify_flag is False and not self._is_insecure_allowed(url):
+                rejected_host = urlparse(str(url)).hostname
+                raise ValueError(
+                    "La desactivación de TLS (verify=False) solo está permitida "
+                    f"para el host del BCV; host rechazado: {rejected_host!r}"
+                )
             shared = self._shared_for(verify_flag)
             if shared is not None:
                 # Cliente compartido de la app (keep-alive entre requests). No
