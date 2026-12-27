@@ -72,6 +72,50 @@ class DollarService:
         self.client = HttpClient()
         self.helper = Helper()
 
+    def _parse_bcv_dollar_html(self, content: bytes) -> Currency:
+        """Parsea el bloque USD del HTML del BCV (síncrono; se invoca vía to_thread)."""
+        soup = BeautifulSoup(content, c.F_HTML)
+        soup_target = soup.find_all(id=tag.ID_DOLAR)
+        item = soup_target[0]
+        getCode, getCurrency, getName = (
+            item.find(tag.CLASS_CODE),
+            item.find(tag.CLASS_NAME),
+            item.attrs.get(tag.KEY_NAME),
+        )
+        if getCode is None or getCurrency is None:
+            raise SourceParsingError(c.BCV_NAME, detail="estructura del dólar ausente en el HTML")
+        return self.createCurrency(
+            getCode.text,
+            str(getName or c.EMPTY_STRING),
+            self.helper.formatCuValue(getCurrency.text),
+        )
+
+    def _parse_bcv_all_html(self, content: bytes) -> RawDatedRates:
+        """Parsea fecha y todas las divisas del HTML del BCV (síncrono; se invoca vía to_thread)."""
+        soup = BeautifulSoup(content, c.F_HTML)
+        date_elements = soup.find_all(class_=tag.CLASS_DATE)
+        raw_date = date_elements[0].attrs.get(tag.KEY_DATE) if date_elements else None
+        date_str: Optional[str] = raw_date if isinstance(raw_date, str) else None
+
+        elements: List[Currency] = []
+        currencies_soup = soup.find_all(class_=tag.CLASS_CURRENCY)
+        for item in currencies_soup:
+            getCode, getCurrency, getName = (
+                item.find(tag.CLASS_CODE),
+                item.find(tag.CLASS_NAME),
+                item.attrs.get(tag.KEY_NAME),
+            )
+            if getCode is None or getCurrency is None:
+                raise SourceParsingError(c.BCV_NAME, detail="estructura de divisa incompleta en el HTML")
+            elements.append(
+                self.createCurrency(
+                    getCode.text,
+                    str(getName or c.EMPTY_STRING),
+                    self.helper.formatCuValue(getCurrency.text),
+                )
+            )
+        return {"date": date_str, "currencies": elements}
+
     async def getDollarValueByBCV(self) -> Dict[str, Any]:
         """Obtiene por scraping el valor oficial del dólar (USD) del BCV.
 
@@ -83,13 +127,7 @@ class DollarService:
         """
         with source_guard(c.BCV_NAME):
             content = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
-            soup = BeautifulSoup(content, c.F_HTML)
-            soup_target = soup.find_all(id=tag.ID_DOLAR)
-            item = soup_target[0]
-            getCode, getCurrency, getName = item.find(tag.CLASS_CODE), item.find(tag.CLASS_NAME), item.attrs.get(tag.KEY_NAME)
-            if getCode is None or getCurrency is None:
-                raise SourceParsingError(c.BCV_NAME, detail="estructura del dólar ausente en el HTML")
-            currency = self.createCurrency(getCode.text, str(getName or c.EMPTY_STRING), self.helper.formatCuValue(getCurrency.text))
+            currency = await asyncio.to_thread(self._parse_bcv_dollar_html, content)
             return self.serialize_with_image(currency)
 
     async def getCurrenciesByBCV(self) -> SerializedDatedRates:
@@ -892,27 +930,8 @@ class DollarService:
     async def get_raw_bcv_currencies(self) -> RawDatedRates:
         """Obtiene las tasas del BCV y devuelve ``{"date": ..., "currencies": [...]}`` sin serializar."""
         with source_guard(c.BCV_NAME):
-            url = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
-            elements: List[Currency] = []
-            soup = BeautifulSoup(url, c.F_HTML)
-
-            date_elements = soup.find_all(class_=tag.CLASS_DATE)
-            raw_date = date_elements[0].attrs.get(tag.KEY_DATE) if date_elements else None
-            date_str: Optional[str] = raw_date if isinstance(raw_date, str) else None
-
-            currencies_soup = soup.find_all(class_=tag.CLASS_CURRENCY)
-            for item in currencies_soup:
-                getCode, getCurrency, getName = item.find(tag.CLASS_CODE), item.find(tag.CLASS_NAME), item.attrs.get(tag.KEY_NAME)
-                if getCode is None or getCurrency is None:
-                    raise SourceParsingError(c.BCV_NAME, detail="estructura de divisa incompleta en el HTML")
-                elements.append(
-                    self.createCurrency(
-                        getCode.text,
-                        str(getName or c.EMPTY_STRING),
-                        self.helper.formatCuValue(getCurrency.text)
-                    )
-                )
-            return {"date": date_str, "currencies": elements}
+            content = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
+            return await asyncio.to_thread(self._parse_bcv_all_html, content)
 
     async def get_raw_yadio_currencies(self) -> List[Currency]:
         """Obtiene las tasas de Yadio y devuelve una lista de objetos Currency sin serializar."""

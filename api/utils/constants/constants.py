@@ -47,7 +47,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     PAGE_LIMIT = 10
 
-    F_HTML = 'html.parser'
+    F_HTML = 'lxml'
 
     # La verificación TLS se desactiva EXCLUSIVAMENTE para el host oficial del
     # BCV debido a incidencias recurrentes con su cadena de certificados en
