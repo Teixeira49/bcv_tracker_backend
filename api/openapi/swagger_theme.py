@@ -7,7 +7,7 @@ def get_custom_swagger_html(app):
         openapi_url=app.openapi_url,
         title=f"{app.title} - Swagger UI",
         oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
-        swagger_favicon_url="/favicon.ico",
+        swagger_favicon_url="/favicon.png",
     )
     
     # Extraemos el contenido como string
@@ -87,7 +87,11 @@ def get_custom_swagger_html(app):
     </style>
     """
     
-    # Inyectamos el CSS personalizado justo antes del cierre del <head>
-    custom_html = html_content.replace('</head>', f'{custom_css}\n</head>')
+    # Inyectamos los favicons adicionales y el CSS personalizado justo antes de </head>
+    favicon_links = """
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    """
+    custom_html = html_content.replace('</head>', f'{favicon_links}\n{custom_css}\n</head>')
     
     return HTMLResponse(content=custom_html)
