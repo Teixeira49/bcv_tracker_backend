@@ -2,7 +2,7 @@ from bs4 import BeautifulSoup
 import json
 import httpx
 import asyncio
-from typing import Optional, List
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, TypedDict, Union, cast
 
 from api.core.client.http_client import HttpClient
 from api.core.errors.exceptions import (
@@ -38,6 +38,20 @@ _VARIANT_BY_TRADE_TYPE = {"Buy": c.VARIANT_BUY, "Sell": c.VARIANT_SELL}
 logger = get_logger("services.dollar")
 
 
+class RawDatedRates(TypedDict):
+    """Resultado crudo con fecha de vigencia (BCV y Exchange Monitor)."""
+
+    date: Optional[str]
+    currencies: List[Currency]
+
+
+class SerializedDatedRates(TypedDict):
+    """Resultado serializado con fecha de vigencia (BCV y Exchange Monitor)."""
+
+    date: Optional[str]
+    currencies: List[Dict[str, Any]]
+
+
 class DollarService:
     # Mapa plataforma -> logo. Se define una sola vez a nivel de clase (no se
     # reconstruye en cada llamada a ``serialize_with_image``, que corre por cada
@@ -58,7 +72,7 @@ class DollarService:
         self.client = HttpClient()
         self.helper = Helper()
 
-    async def getDollarValueByBCV(self):
+    async def getDollarValueByBCV(self) -> Dict[str, Any]:
         """Obtiene por scraping el valor oficial del dólar (USD) del BCV.
 
         Descarga el portal del BCV, ubica el bloque del dólar y devuelve un dict
@@ -70,13 +84,15 @@ class DollarService:
         with source_guard(c.BCV_NAME):
             content = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
             soup = BeautifulSoup(content, c.F_HTML)
-            soup_target=soup.findAll(id=tag.ID_DOLAR)
+            soup_target = soup.find_all(id=tag.ID_DOLAR)
             item = soup_target[0]
-            getCode, getCurrency, getName  = item.find(tag.CLASS_CODE), item.find(tag.CLASS_NAME), item.attrs.get(tag.KEY_NAME)
-            currency = self.createCurrency(getCode.text, getName, self.helper.formatCuValue(getCurrency.text))
+            getCode, getCurrency, getName = item.find(tag.CLASS_CODE), item.find(tag.CLASS_NAME), item.attrs.get(tag.KEY_NAME)
+            if getCode is None or getCurrency is None:
+                raise SourceParsingError(c.BCV_NAME, detail="estructura del dólar ausente en el HTML")
+            currency = self.createCurrency(getCode.text, str(getName or c.EMPTY_STRING), self.helper.formatCuValue(getCurrency.text))
             return self.serialize_with_image(currency)
 
-    async def getCurrenciesByBCV(self):
+    async def getCurrenciesByBCV(self) -> SerializedDatedRates:
         """Obtiene por scraping todas las tasas oficiales del BCV.
 
         Descarga el portal del BCV, extrae la fecha de vigencia y cada divisa
@@ -94,7 +110,7 @@ class DollarService:
             "currencies": [self.serialize_with_image(e) for e in raw["currencies"]],
         }
 
-    async def getCurrenciesByYadio(self):
+    async def getCurrenciesByYadio(self) -> List[Dict[str, Any]]:
         """Obtiene las tasas del mercado paralelo desde la API de Yadio.io.
 
         Consulta las tasas de cambio de VES y devuelve el dólar (USD), el euro
@@ -108,7 +124,7 @@ class DollarService:
         currencies = await self.get_raw_yadio_currencies()
         return [self.serialize_with_image(cur) for cur in currencies]
 
-    async def getDollarByYadio(self):
+    async def getDollarByYadio(self) -> Dict[str, Any]:
         """Obtiene solo la tasa del dólar paralelo (USD/VES) desde Yadio.io.
 
         Los fallos de red/parseo se propagan tipados vía ``source_guard``.
@@ -125,7 +141,7 @@ class DollarService:
                 )
             return self.serialize_with_image(currency)
     
-    async def getCurrenciesByBinance(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy"):
+    async def getCurrenciesByBinance(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy") -> Currency:
         """Obtiene el precio promedio de un par en el mercado P2P de Binance.
 
         Consulta las ofertas del par ``asset``/``fiat`` para el lado indicado y
@@ -174,7 +190,7 @@ class DollarService:
                 variant=_VARIANT_BY_TRADE_TYPE[tradeType]
             )
         
-    async def getCurrenciesByBybit(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy"):
+    async def getCurrenciesByBybit(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy") -> Currency:
         """Obtiene el precio promedio de un par en el mercado P2P de Bybit.
 
         Análogo a Binance: consulta las ofertas del par ``asset``/``fiat`` para
@@ -260,7 +276,7 @@ class DollarService:
                 raise SourceEmptyError(c.BYBIT_NAME)
             return currencies
 
-    async def getCurrenciesByOkx(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy"):
+    async def getCurrenciesByOkx(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy") -> Currency:
         # OKX expone su P2P público (C2C) sin auth. El parámetro `side` es la
         # postura del anunciante: "sell" = comerciantes vendiendo cripto (el
         # usuario COMPRA) y "buy" = comerciantes comprando (el usuario VENDE).
@@ -329,7 +345,7 @@ class DollarService:
                 raise SourceEmptyError(c.OKX_NAME)
             return currencies
 
-    async def getCurrenciesByBitget(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy"):
+    async def getCurrenciesByBitget(self, client: httpx.AsyncClient, asset: str = "USDT", fiat: str = "VES", tradeType: str = "Buy") -> Currency:
         # Bitget expone su P2P público vía POST. `side`: 1 = el usuario COMPRA
         # (precio mayor, asks) y 2 = el usuario VENDE (precio menor, bids).
         # Aceptamos el mismo `tradeType` ("Buy"/"Sell") que Binance/Bybit/OKX
@@ -364,7 +380,7 @@ class DollarService:
                 variant=_VARIANT_BY_TRADE_TYPE[tradeType]
             )
 
-    async def _bitget_post_with_retry(self, dataPayload, headers, client):
+    async def _bitget_post_with_retry(self, dataPayload: Dict[str, Any], headers: Dict[str, str], client: httpx.AsyncClient) -> Dict[str, Any]:
         """POST al P2P de Bitget reintentando ante 429 (rate limit por ráfaga).
 
         Bitget devuelve ``429 Too Many Requests`` con facilidad. Reintenta hasta
@@ -388,6 +404,7 @@ class DollarService:
                 except (TypeError, ValueError):
                     delay = c.BITGET_RETRY_BACKOFF * (2 ** attempt)
                 await asyncio.sleep(delay)
+        raise SourceUnavailableError(c.BITGET_NAME, detail="reintentos agotados")
 
     async def get_raw_bitget_currencies(self) -> List[Currency]:
         """Obtiene las tasas de Bitget (USDT/USDC Buy/Sell) con degradación elegante.
@@ -423,9 +440,9 @@ class DollarService:
         ambos lados (Buy/Sell) equivale a (compra+venta)/2; si solo hay un lado
         (par vacío en Bybit), usa el disponible. Devuelve entidades limpias.
         """
-        groups = {}
+        groups: Dict[str, List[float]] = {}
         for cur in currencies:
-            groups.setdefault(cur.code, []).append(cur.value)
+            groups.setdefault(str(cur.code), []).append(float(cast(Any, cur.value)))
 
         averaged = []
         for code, values in groups.items():
@@ -459,7 +476,7 @@ class DollarService:
             self.createCurrency("USD", "Dolar-Sell", float(sell), c.AIRTM_NAME, variant=c.VARIANT_SELL),
         ]
 
-    async def getCurrenciesByAirtm(self):
+    async def getCurrenciesByAirtm(self) -> List[Dict[str, Any]]:
         """Tasas de compra/venta del dólar (USD/VES) según Airtm, serializadas."""
         with source_guard(c.AIRTM_NAME):
             response = await self.client.get(endpoints.getAirtmRates())
@@ -471,7 +488,7 @@ class DollarService:
             response = await self.client.get(endpoints.getAirtmRates())
             return self._airtm_currencies_from_response(response)
 
-    async def _fetch_exchange_monitor_payload(self) -> dict:
+    async def _fetch_exchange_monitor_payload(self) -> Dict[str, Any]:
         """Obtiene el JSON de tasas de Exchange Monitor (scraping híbrido).
 
         El sitio no expone API pública ni sirve las tasas en el HTML estático
@@ -536,7 +553,7 @@ class DollarService:
         value = self.helper.formatCuValue(item.get(c.EM_KEY_RATE, "0"))
         return self.createCurrency(code, name, value, c.EXCHANGE_MONITOR_NAME)
 
-    async def getCurrenciesByExchangeMonitor(self):
+    async def getCurrenciesByExchangeMonitor(self) -> SerializedDatedRates:
         """Tasas en vivo de Exchange Monitor: valor propio + promedio + mercados.
 
         Devuelve todas las entradas que reporta el sitio (incluidos el valor
@@ -550,7 +567,7 @@ class DollarService:
             serialized = [self.serialize_with_image(cur) for cur in currencies]
             return {"date": date_str, "currencies": serialized}
 
-    async def get_raw_exchange_monitor_currencies(self) -> dict:
+    async def get_raw_exchange_monitor_currencies(self) -> RawDatedRates:
         """Tasas de Exchange Monitor para persistir: solo valor propio + promedio.
 
         A diferencia del endpoint en vivo (que devuelve todos los mercados), la
@@ -572,7 +589,7 @@ class DollarService:
                 raise SourceEmptyError(c.EXCHANGE_MONITOR_NAME)
             return {"date": date_str, "currencies": currencies}
 
-    async def getSavedCurrencies(self, platforms: Optional[List[str]] = None):
+    async def getSavedCurrencies(self, platforms: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """Recupera de la base de datos las últimas tasas guardadas.
 
         La lectura de la BD es síncrona/bloqueante (SQLAlchemy ORM), por lo que
@@ -589,7 +606,7 @@ class DollarService:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._fetch_saved_currencies, platforms)
 
-    def _fetch_saved_currencies(self, platforms: Optional[List[str]] = None) -> List[dict]:
+    def _fetch_saved_currencies(self, platforms: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """Lee de forma bloqueante las últimas tasas guardadas (para ``run_in_executor``).
 
         Toda la interacción con la sesión de SQLAlchemy —consulta, filtrado y
@@ -635,7 +652,7 @@ class DollarService:
             query = query.filter(Currency.code == _USD_CODE)
         return query.order_by(Currency.id.desc()).all()
 
-    def _serialize_rows(self, rows) -> List[dict]:
+    def _serialize_rows(self, rows: List[Currency]) -> List[Dict[str, Any]]:
         """Serializa filas ``Currency`` de BD añadiendo su ``id`` y logo."""
         result = []
         for r in rows:
@@ -644,7 +661,7 @@ class DollarService:
             result.append(serialized_data)
         return result
 
-    def _fetch_saved_for_platform(self, platform: str, dollar_only: bool = False) -> List[dict]:
+    def _fetch_saved_for_platform(self, platform: str, dollar_only: bool = False) -> List[Dict[str, Any]]:
         """Lee de BD la última tasa por code de UNA plataforma (filtros en SQL).
 
         Usado por la máquina de estados de ``saved-currencies`` (#71): los modos
@@ -663,9 +680,9 @@ class DollarService:
     # ------------------------------------------------------------------
     #  Máquina de estados por mercado (Body de update/saved) — issue #71
     # ------------------------------------------------------------------
-    def _raw_fetcher_for(self, market: MarketName):
+    def _raw_fetcher_for(self, market: MarketName) -> Callable[[], Awaitable[Union[List[Currency], RawDatedRates]]]:
         """Devuelve la corrutina de fetch en vivo (``get_raw_*``) de un mercado."""
-        return {
+        fetchers: Dict[MarketName, Callable[[], Awaitable[Union[List[Currency], RawDatedRates]]]] = {
             MarketName.BCV: self.get_raw_bcv_currencies,
             MarketName.YADIO: self.get_raw_yadio_currencies,
             MarketName.BINANCE: self.get_raw_binance_currencies,
@@ -675,9 +692,10 @@ class DollarService:
             MarketName.AIRTM: self.get_raw_airtm_currencies,
             MarketName.DOLARAPI: self.get_raw_dolarapi_currencies,
             MarketName.EXCHANGE_MONITOR: self.get_raw_exchange_monitor_currencies,
-        }[market]
+        }
+        return fetchers[market]
 
-    async def _live_market(self, market: MarketName, mode: MarketMode):
+    async def _live_market(self, market: MarketName, mode: MarketMode) -> Tuple[List[Currency], Optional[str]]:
         """Fetch en vivo de un mercado y filtrado según su modo.
 
         :return: tupla ``(currencies, date)`` — ``Currency`` ya filtradas según el
@@ -709,7 +727,7 @@ class DollarService:
         mode: MarketMode,
         max_retries: int = c.SOURCE_MAX_RETRIES,
         retry_delay: float = c.SOURCE_RETRY_DELAY,
-    ):
+    ) -> Tuple[List[Currency], Optional[str]]:
         """Consulta un mercado en vivo reintentando ante fallos temporales."""
         attempt = 0
         while True:
@@ -733,7 +751,7 @@ class DollarService:
                 attempt += 1
                 await asyncio.sleep(retry_delay)
 
-    async def update_from_selection(self, selection: MarketSelection) -> dict:
+    async def update_from_selection(self, selection: MarketSelection) -> Dict[str, Any]:
         """Persiste en BD lo que indica el Body por mercado (modos en vivo).
 
         Solo los modos en vivo aplican a la actualización (persistir datos
@@ -794,7 +812,7 @@ class DollarService:
             raise SourceUnavailableError("todas las fuentes seleccionadas", detail=detail)
 
         if not all_currencies:
-            save_result = {
+            save_result: Dict[str, Any] = {
                 "message": "No se obtuvieron datos de las fuentes seleccionadas.",
                 "updated_count": 0,
             }
@@ -814,7 +832,7 @@ class DollarService:
                 updated_count,
             )
         else:
-            message = save_result.get("message", "Tasas actualizadas correctamente.")
+            message = str(save_result.get("message", "Tasas actualizadas correctamente."))
             logger.info(
                 "update_currencies ok | ok=%s | updated=%d",
                 succeeded_markets,
@@ -828,7 +846,7 @@ class DollarService:
             "failed_markets": failed_markets,
         }
 
-    async def read_from_selection(self, selection: MarketSelection) -> List[dict]:
+    async def read_from_selection(self, selection: MarketSelection) -> List[Dict[str, Any]]:
         """Lee/devuelve lo que indica el Body por mercado (BD y/o en vivo).
 
         - Modos ``bd-*``: leen de BD (última fila por code+platform, filtros en SQL).
@@ -861,7 +879,7 @@ class DollarService:
 
         return results
 
-    async def get_stored_bcv_data(self):
+    async def get_stored_bcv_data(self) -> SerializedDatedRates:
         """Retorna las monedas guardadas del BCV junto con la fecha almacenada."""
         loop = asyncio.get_running_loop()
         
@@ -871,23 +889,26 @@ class DollarService:
         return {"date": date_str, "currencies": currencies}
          
     
-    async def get_raw_bcv_currencies(self) -> List[Currency]:
-        """Obtiene las tasas del BCV y devuelve una lista de objetos Currency sin serializar."""
+    async def get_raw_bcv_currencies(self) -> RawDatedRates:
+        """Obtiene las tasas del BCV y devuelve ``{"date": ..., "currencies": [...]}`` sin serializar."""
         with source_guard(c.BCV_NAME):
             url = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
-            elements = []
+            elements: List[Currency] = []
             soup = BeautifulSoup(url, c.F_HTML)
 
-            date_elements = soup.findAll(class_=tag.CLASS_DATE)
-            date_str = date_elements[0].attrs.get(tag.KEY_DATE) if date_elements else None
+            date_elements = soup.find_all(class_=tag.CLASS_DATE)
+            raw_date = date_elements[0].attrs.get(tag.KEY_DATE) if date_elements else None
+            date_str: Optional[str] = raw_date if isinstance(raw_date, str) else None
 
-            currencies_soup = soup.findAll(class_=tag.CLASS_CURRENCY)
+            currencies_soup = soup.find_all(class_=tag.CLASS_CURRENCY)
             for item in currencies_soup:
                 getCode, getCurrency, getName = item.find(tag.CLASS_CODE), item.find(tag.CLASS_NAME), item.attrs.get(tag.KEY_NAME)
+                if getCode is None or getCurrency is None:
+                    raise SourceParsingError(c.BCV_NAME, detail="estructura de divisa incompleta en el HTML")
                 elements.append(
                     self.createCurrency(
                         getCode.text,
-                        getName,
+                        str(getName or c.EMPTY_STRING),
                         self.helper.formatCuValue(getCurrency.text)
                     )
                 )
@@ -935,7 +956,7 @@ class DollarService:
             raise SourceEmptyError(c.DOLARAPI_NAME)
         return currencies
 
-    async def getCurrenciesByDolarApi(self):
+    async def getCurrenciesByDolarApi(self) -> List[Dict[str, Any]]:
         """Tasas del dólar oficial y paralelo (USD/VES) de DolarAPI, serializadas."""
         with source_guard(c.DOLARAPI_NAME):
             response = await self.client.get(endpoints.getDolarApiRates())
@@ -960,7 +981,7 @@ class DollarService:
                 binance_currencies = await asyncio.gather(*tasks)
                 return list(binance_currencies)
 
-    async def save_currencies_to_db_async(self, currencies: List[Currency]):
+    async def save_currencies_to_db_async(self, currencies: List[Currency]) -> Dict[str, Any]:
         """Guarda una lista de monedas en la base de datos de forma asíncrona."""
         if not currencies:
             return {"message": "No currencies provided to save.", "updated_count": 0}
@@ -971,7 +992,7 @@ class DollarService:
         
         return {"message": f"Successfully processed {len(currencies)} currencies for DB update.", "updated_count": len(currencies)}
 
-    async def save_platform_date_async(self, platform: str, date_value: str):
+    async def save_platform_date_async(self, platform: str, date_value: str) -> None:
         """Guarda la fecha de la plataforma en la base de datos de forma asíncrona."""
         if not date_value:
             return
@@ -1014,7 +1035,7 @@ class DollarService:
 
                 for cur in currencies:
                     previous = previous_by_key.get((cur.code, cur.platform, cur.variant))
-                    cur.change = self.helper.rate_of_change(previous, cur.value)
+                    setattr(cur, "change", self.helper.rate_of_change(previous, cur.value))
                 return currencies
             finally:
                 session.close()
@@ -1052,8 +1073,8 @@ class DollarService:
             updateDate=now
         )
 
-    def serialize_with_image(self, currency: Currency) -> dict:
+    def serialize_with_image(self, currency: Currency) -> Dict[str, Any]:
         """Serializa el objeto Currency y añade el link de la imagen de la plataforma."""
-        data = currency.to_dict()
-        data['platform_img'] = self.PLATFORM_IMAGES.get(currency.platform, "")
+        data: Dict[str, Any] = currency.to_dict()
+        data['platform_img'] = self.PLATFORM_IMAGES.get(str(currency.platform), "")
         return data
