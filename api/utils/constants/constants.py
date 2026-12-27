@@ -102,6 +102,8 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     WRITE_RATE_LIMIT_WINDOW_SECONDS = 60
 
+    WRITE_RATE_LIMIT_MAX_KEYS = 2048
+
     WRITE_RATE_LIMIT_EXCEEDED_MSG = (
         'Demasiadas peticiones de escritura. Intenta nuevamente más tarde.'
     )

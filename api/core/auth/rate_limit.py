@@ -19,13 +19,28 @@ logger = get_logger("rate_limit")
 
 
 class SlidingWindowRateLimiter:
-    """Limitador de peticiones por clave con ventana deslizante."""
+    """Limitador de peticiones por clave con ventana deslizante y memoria acotada."""
 
-    def __init__(self, max_requests: int, window_seconds: float) -> None:
+    def __init__(
+        self,
+        max_requests: int,
+        window_seconds: float,
+        max_keys: int = c.WRITE_RATE_LIMIT_MAX_KEYS,
+    ) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self.max_keys = max_keys
         self._hits: Dict[str, Deque[float]] = {}
         self._lock = threading.Lock()
+
+    def _evict_expired(self, cutoff: float) -> None:
+        expired_keys = [
+            key
+            for key, bucket in self._hits.items()
+            if not bucket or bucket[-1] <= cutoff
+        ]
+        for key in expired_keys:
+            self._hits.pop(key, None)
 
     def check(self, key: str) -> Tuple[bool, int]:
         """Registra un intento para ``key`` y retorna ``(permitido, retry_after)``."""
@@ -33,9 +48,22 @@ class SlidingWindowRateLimiter:
         cutoff = now - self.window_seconds
 
         with self._lock:
-            bucket = self._hits.setdefault(key, deque())
-            while bucket and bucket[0] <= cutoff:
-                bucket.popleft()
+            bucket = self._hits.get(key)
+            if bucket is not None:
+                while bucket and bucket[0] <= cutoff:
+                    bucket.popleft()
+                if not bucket:
+                    self._hits.pop(key, None)
+                    bucket = None
+
+            if bucket is None:
+                if len(self._hits) >= self.max_keys:
+                    self._evict_expired(cutoff)
+                if len(self._hits) >= self.max_keys:
+                    oldest_key = next(iter(self._hits))
+                    self._hits.pop(oldest_key, None)
+                bucket = deque()
+                self._hits[key] = bucket
 
             if len(bucket) >= self.max_requests:
                 remaining = self.window_seconds - (now - bucket[0])
@@ -52,12 +80,23 @@ class SlidingWindowRateLimiter:
 
 
 def _client_key(request: Request) -> str:
-    """Obtiene la IP del cliente (primer salto de ``X-Forwarded-For`` si existe)."""
+    """Obtiene la IP del cliente priorizando headers de proxy confiables."""
+    vercel_ip = request.headers.get("X-Vercel-Forwarded-For")
+    if vercel_ip:
+        first_ip = vercel_ip.split(",")[0].strip()
+        if first_ip:
+            return first_ip
+
+    real_ip = request.headers.get("X-Real-IP")
+    if real_ip and real_ip.strip():
+        return real_ip.strip()
+
     forwarded_for = request.headers.get("X-Forwarded-For")
     if forwarded_for:
         first_ip = forwarded_for.split(",")[0].strip()
         if first_ip:
             return first_ip
+
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
@@ -66,6 +105,7 @@ def _client_key(request: Request) -> str:
 write_rate_limiter = SlidingWindowRateLimiter(
     max_requests=c.WRITE_RATE_LIMIT_MAX_REQUESTS,
     window_seconds=c.WRITE_RATE_LIMIT_WINDOW_SECONDS,
+    max_keys=c.WRITE_RATE_LIMIT_MAX_KEYS,
 )
 
 
