@@ -4,7 +4,11 @@ import asyncio
 import time
 from typing import Callable, Dict, Optional, Sequence, Tuple
 
-from api.core.alerts.channels import AlertChannel, ResendEmailAlertChannel
+from api.core.alerts.channels import (
+    AlertChannel,
+    ResendEmailAlertChannel,
+    TelegramAlertChannel,
+)
 from api.core.alerts.models import SEVERITY_RANK, AlertEvent
 from api.core.logging.logger import get_logger
 from api.services import settings_service
@@ -21,7 +25,9 @@ class AlertDispatcher:
         clock: Callable[[], float] = time.monotonic,
     ):
         self._channels: Sequence[AlertChannel] = (
-            list(channels) if channels is not None else [ResendEmailAlertChannel()]
+            list(channels)
+            if channels is not None
+            else [ResendEmailAlertChannel(), TelegramAlertChannel()]
         )
         self._clock = clock
         self._last_sent: Dict[Tuple[str, str], float] = {}
