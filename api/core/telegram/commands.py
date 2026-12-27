@@ -2,12 +2,14 @@
 
 from dataclasses import dataclass
 import html
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from api.core.logging.logger import get_logger
 from api.models.market_request import MarketMode, MarketName, MarketSelection, PLATFORM_BY_MARKET
-from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
+
+if TYPE_CHECKING:
+    from api.services.dollar_services import DollarService
 
 logger = get_logger("telegram")
 
@@ -365,8 +367,12 @@ def _parse_page_arg(raw_page: str) -> int:
 class TelegramCommandHandler:
     """Despacha comandos y callbacks del bot consultando ``DollarService`` desde BD."""
 
-    def __init__(self, dollar_service: Optional[DollarService] = None):
-        self._dollar_service = dollar_service or DollarService()
+    def __init__(self, dollar_service: Optional["DollarService"] = None):
+        if dollar_service is None:
+            from api.services.dollar_services import DollarService
+
+            dollar_service = DollarService()
+        self._dollar_service = dollar_service
 
     async def _read_markets(
         self, markets: Dict[MarketName, MarketMode]
