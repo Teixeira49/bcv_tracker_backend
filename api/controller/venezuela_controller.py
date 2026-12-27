@@ -4,6 +4,7 @@ from typing import List
 from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, AllCurrenciesResponseData, UpdateCurrenciesResponseData, ErrorResponse
 from api.models.market_request import MarketSelection, DB_MODES
 
+from api.core.alerts import AlertEvent, dispatch_alert
 from api.core.auth.write_auth import verify_write_access
 from api.core.response.response_wrapper import api_response
 from api.services.dollar_services import DollarService
@@ -450,6 +451,21 @@ async def update_currencies(selection: MarketSelection, response: Response):
         )
     result = await dollar_service.update_from_selection(selection)
     if result.get("failed_markets"):
+        failed = result["failed_markets"]
+        failed_names = sorted(
+            str(item.get("market", item)) if isinstance(item, dict) else str(item)
+            for item in (failed.keys() if isinstance(failed, dict) else failed)
+        )
+        await dispatch_alert(
+            AlertEvent(
+                source=",".join(failed_names),
+                error_type="PartialUpdateFailure",
+                message="Actualización parcial: fallaron fuentes en update-currencies",
+                severity="warning",
+                endpoint="PUT /api/v1/venezuela/update-currencies",
+                details={"failed_markets": failed},
+            )
+        )
         response.status_code = status.HTTP_207_MULTI_STATUS
         return api_response(
             result,

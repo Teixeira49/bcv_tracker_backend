@@ -29,6 +29,11 @@ class EmailAlertConfigSchema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(..., description="Dirección de correo destino para alertas.")
+    from_email: Optional[str] = Field(
+        default=None,
+        max_length=254,
+        description="Remitente opcional (ej. 'Alerts <alertas@tudominio.com>'). Si se omite, usa el remitente por defecto.",
+    )
     min_severity: Literal["warning", "error", "critical"] = Field(
         default="error",
         description="Severidad mínima para disparar notificación.",
@@ -46,6 +51,22 @@ class EmailAlertConfigSchema(BaseModel):
         cleaned = value.strip().lower()
         if not cleaned or len(cleaned) > 254 or not EMAIL_REGEX.fullmatch(cleaned):
             raise ValueError("Dirección de correo inválida.")
+        return cleaned
+
+    @field_validator("from_email")
+    @classmethod
+    def _validate_from_email(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        if "\r" in value or "\n" in value:
+            raise ValueError("Remitente inválido.")
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        match = re.fullmatch(r"[^<>]+\s*<([^<>]+)>", cleaned)
+        addr = match.group(1).strip() if match else cleaned
+        if not EMAIL_REGEX.fullmatch(addr):
+            raise ValueError("Dirección de remitente inválida.")
         return cleaned
 
 

@@ -16,6 +16,10 @@ class Config:
     QSTASH_NEXT_SIGNING_KEY = os.getenv("QSTASH_NEXT_SIGNING_KEY")
     UPDATE_API_KEY = os.getenv("UPDATE_API_KEY")
 
+    # Alertas de error por correo vía Resend (opcionales en arranque local).
+    RESEND_API_KEY = os.getenv("RESEND_API_KEY")
+    ALERT_EMAIL_FROM = os.getenv("ALERT_EMAIL_FROM")
+
     OFFICIAL_URL = os.getenv("OFFICIAL_MARKET_DATA_PROVIDER_URL")
 
     PARALLEL_MARKET_A_URL = os.getenv("MARKET_DATA_PROVIDER_A_URL")

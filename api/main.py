@@ -147,6 +147,7 @@ try:
 
     from fastapi import Request
     from starlette.exceptions import HTTPException as StarletteHTTPException
+    from api.core.alerts import AlertEvent, dispatch_alert
     from api.core.errors.exceptions import ExternalSourceError
     from api.core.response.response_wrapper import error_response
 
@@ -156,6 +157,15 @@ try:
         # Airtm, Exchange Monitor) al código
         # HTTP semántico (408 timeout / 502 fuente caída) usando el envelope de
         # error estándar, en lugar de un 200 con datos vacíos o un 500 confuso.
+        await dispatch_alert(
+            AlertEvent(
+                source=exc.source,
+                error_type=type(exc).__name__,
+                message=exc.message,
+                severity="error",
+                endpoint=f"{request.method} {request.url.path}",
+            )
+        )
         return error_response(message=exc.message, status_code=exc.status_code)
 
     @app.exception_handler(StarletteHTTPException)
@@ -174,6 +184,15 @@ try:
         # información) pero al cliente solo se le devuelve un mensaje genérico,
         # sin filtrar detalles internos.
         logger.exception("Excepción no controlada en %s %s", request.method, request.url.path)
+        await dispatch_alert(
+            AlertEvent(
+                source="api",
+                error_type=type(exc).__name__,
+                message=str(exc),
+                severity="critical",
+                endpoint=f"{request.method} {request.url.path}",
+            )
+        )
         return error_response(
             message=c.INTERNAL_ERROR_MSG,
             status_code=c.STATUS_INTERNAL_SERVER_ERROR,

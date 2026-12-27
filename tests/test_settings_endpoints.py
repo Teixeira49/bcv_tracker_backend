@@ -112,10 +112,32 @@ def test_put_email_setting_validates_payload_and_forbids_extra_fields(isolated_s
     assert data["topic"] == "alerts.email"
     assert data["config"] == {
         "email": "ops@example.com",
+        "from_email": None,
         "min_severity": "error",
         "cooldown_seconds": 600,
     }
     assert data["description"] == "Correo de alertas"
+
+    with_from = client.put(
+        f"{BASE}/alerts.email",
+        json={
+            "config": {
+                "email": "ops@example.com",
+                "from_email": "DolarTracker <alertas@example.com>",
+            }
+        },
+    )
+    assert with_from.status_code == 200
+    assert (
+        with_from.json()["data"]["config"]["from_email"]
+        == "DolarTracker <alertas@example.com>"
+    )
+
+    bad_from = client.put(
+        f"{BASE}/alerts.email",
+        json={"config": {"email": "ops@example.com", "from_email": "invalido"}},
+    )
+    assert bad_from.status_code == 422
 
     bad_email = client.put(
         f"{BASE}/alerts.email",
