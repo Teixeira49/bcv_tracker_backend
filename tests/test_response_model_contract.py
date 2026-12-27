@@ -18,6 +18,7 @@ filtra). Estos tests son el **guardrail** que impide reintroducir el drift:
 """
 from unittest.mock import AsyncMock
 
+import pytest
 from fastapi.responses import Response
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -51,6 +52,18 @@ def test_api_response_omits_data_when_none():
     result = api_response()
     assert "data" not in result
     assert set(result.keys()) == {"status", "message"}
+
+
+def test_api_response_uses_status_and_message_parameters():
+    """Issue #31: ``status`` y ``message`` coinciden con las claves del envelope."""
+    result = api_response({"k": 1}, status="Partial", message="detalle")
+    assert result == {"status": "Partial", "message": "detalle", "data": {"k": 1}}
+
+
+def test_api_response_rejects_legacy_detail_parameter():
+    """Issue #31: el parámetro confuso ``detail`` ya no existe."""
+    with pytest.raises(TypeError):
+        api_response({"k": 1}, detail="Partial")
 
 
 def test_all_business_routes_declare_response_model():
