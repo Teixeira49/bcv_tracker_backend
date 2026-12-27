@@ -1,5 +1,7 @@
 import os
 
+from api.utils.constants.constants import Constants
+
 
 class Config:
 
@@ -19,6 +21,10 @@ class Config:
     # Alertas de error por correo vía Resend (opcionales en arranque local).
     RESEND_API_KEY = os.getenv("RESEND_API_KEY")
     ALERT_EMAIL_FROM = os.getenv("ALERT_EMAIL_FROM")
+
+    # Orígenes permitidos para CORS (opcional, lista separada por comas).
+    # Si se omite o queda vacía, se usan Constants.CORS_DEFAULT_ORIGINS.
+    CORS_ORIGINS = os.getenv("CORS_ORIGINS")
 
     # Bot de Telegram (opcionales en arranque local).
     TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -93,3 +99,18 @@ class Config:
             )
         if errors:
             raise EnvironmentError(" | ".join(errors))
+
+    @classmethod
+    def get_cors_origins(cls) -> list:
+        """Devuelve la lista de orígenes permitidos para CORS.
+
+        Lee ``CORS_ORIGINS`` (valores separados por comas), normaliza espacios y
+        barras finales, y cae a ``Constants.CORS_DEFAULT_ORIGINS`` si la variable
+        no está definida o queda vacía.
+        """
+        raw = os.getenv("CORS_ORIGINS")
+        if raw:
+            origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip().rstrip("/")]
+            if origins:
+                return origins
+        return list(Constants.CORS_DEFAULT_ORIGINS)
