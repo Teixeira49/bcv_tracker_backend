@@ -151,6 +151,8 @@ Las principales librerías utilizadas en este proyecto son:
    # TELEGRAM_WEBHOOK_SECRET=telegram_webhook_secret_placeholder
    ```
    > Si despliegas en Vercel, configura `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (y `UPDATE_API_KEY` si quieres disparos manuales) tanto en **Production** como en **Preview** para habilitar `PUT /api/v1/venezuela/update-currencies`.
+   >
+   > **Pool de conexiones en Vercel (serverless):** para PostgreSQL, `build_engine()` en `api/services/bd_service.py` configura `pool_pre_ping=True` y `NullPool` (evita conexiones muertas entre invocaciones congeladas y *cold starts*). En Neon u otro proveedor gestionado, usa la cadena de conexión con pooler (`-pooler` / PgBouncer) en `DATABASE_URL`. *(En SQLite en memoria usado por los tests locales se conserva el pool por defecto con `pool_pre_ping=True`.)*
 
 5. **Inicializar / migrar el esquema**:
 

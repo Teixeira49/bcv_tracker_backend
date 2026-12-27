@@ -1,5 +1,6 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 from typing import List
 
 from api.core.config.config import Config as c
@@ -15,7 +16,27 @@ DATABASE_URL = c.DATABASE_URL
 if not DATABASE_URL:
     raise ValueError("No DATABASE_URL environment variable set")
 
-engine = create_engine(DATABASE_URL)
+
+def build_engine(database_url: str):
+    """Construye el engine de SQLAlchemy adaptado al entorno de ejecución.
+
+    - **PostgreSQL (producción / Vercel serverless):** usa ``pool_pre_ping=True``
+      y ``NullPool`` para evitar arrastrar conexiones muertas entre invocaciones
+      congeladas o *cold starts*, delegando el pooling real al pooler externo
+      (Neon ``-pooler`` / PgBouncer).
+    - **SQLite (pruebas locales en memoria):** conserva el pool por defecto con
+      ``pool_pre_ping=True`` para no destruir la base en memoria entre sesiones.
+    """
+    if database_url.startswith("sqlite"):
+        return create_engine(database_url, pool_pre_ping=True)
+    return create_engine(
+        database_url,
+        pool_pre_ping=True,
+        poolclass=NullPool,
+    )
+
+
+engine = build_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def init_db():
