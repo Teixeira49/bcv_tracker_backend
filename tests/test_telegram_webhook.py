@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 import api.controller.telegram_controller as tg_ctrl
-from api.core.telegram import TelegramBotClient
+from api.core.telegram import TelegramBotClient, build_main_menu_keyboard
 import api.main as main
 from api.utils.constants.constants import Constants as c
 from scripts import register_telegram_webhook as register_script
@@ -70,7 +70,10 @@ def test_telegram_webhook_handles_start_command(monkeypatch, text: str):
     assert res.status_code == 200
     assert res.json()["data"] == {"handled": True, "command": "/start"}
     send_mock.assert_awaited_once_with(
-        987654321, tg_ctrl.WELCOME_MESSAGE, parse_mode="HTML"
+        987654321,
+        tg_ctrl.WELCOME_MESSAGE,
+        parse_mode="HTML",
+        reply_markup=build_main_menu_keyboard(),
     )
 
 
