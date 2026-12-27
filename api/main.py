@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse, Response
 import traceback
 from dotenv import load_dotenv
@@ -156,6 +157,15 @@ try:
     app.license_info = c.APP_LICENSE
     app.contact = c.APP_CONTACT
     app.openapi_tags = tags_metadata
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=Config.get_cors_origins(),
+        allow_credentials=False,
+        allow_methods=list(c.CORS_ALLOW_METHODS),
+        allow_headers=list(c.CORS_ALLOW_HEADERS),
+        expose_headers=list(c.CORS_EXPOSE_HEADERS),
+    )
     
     # Endpoints de negocio: el router de versión v1 se monta bajo `/api/v1`
     # (Constants.API_V1_STR). v1 ya ensambla los controllers por país, que

@@ -57,6 +57,22 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     HTTP_TIMEOUT = 10.0
 
+    # --- CORS ---
+    # Orígenes locales por defecto cuando CORS_ORIGINS no está definida. En
+    # producción/preview se configura con la lista explícita separada por comas.
+    CORS_DEFAULT_ORIGINS = (
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+    )
+
+    CORS_ALLOW_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+    CORS_ALLOW_HEADERS = ("Authorization", "Content-Type", "Upstash-Signature")
+
+    CORS_EXPOSE_HEADERS = ("Retry-After",)
+
     # --- Caché en memoria (TTL por tipo de fuente) ---
     # BCV cambia una vez al día; agregadores en minutos; paralelo/P2P en segundos.
     CACHE_TTL_BCV_SECONDS = 1800
