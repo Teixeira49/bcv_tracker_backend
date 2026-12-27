@@ -98,6 +98,40 @@ class TelegramBotClient:
             payload["reply_markup"] = reply_markup
         return (await self._post("sendMessage", payload)) is not None
 
+    async def edit_message_text(
+        self,
+        chat_id: Union[int, str],
+        message_id: int,
+        text: str,
+        parse_mode: Optional[str] = None,
+        reply_markup: Optional[Dict[str, Any]] = None,
+    ) -> bool:
+        """Edita un mensaje existente del bot (p. ej. al navegar botones inline)."""
+        payload: Dict[str, Any] = {
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "text": text,
+        }
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+        if reply_markup is not None:
+            payload["reply_markup"] = reply_markup
+        return (await self._post("editMessageText", payload)) is not None
+
+    async def answer_callback_query(
+        self,
+        callback_query_id: str,
+        text: Optional[str] = None,
+        show_alert: bool = False,
+    ) -> bool:
+        """Responde a un ``callback_query`` para quitar el indicador de carga en Telegram."""
+        payload: Dict[str, Any] = {"callback_query_id": callback_query_id}
+        if text:
+            payload["text"] = text
+        if show_alert:
+            payload["show_alert"] = True
+        return (await self._post("answerCallbackQuery", payload)) is not None
+
     async def set_webhook(
         self,
         url: str,
