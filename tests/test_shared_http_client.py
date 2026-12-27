@@ -45,9 +45,9 @@ async def test_uses_shared_secure_when_verify_default():
 
 @pytest.mark.asyncio
 async def test_uses_shared_insecure_only_when_verify_false():
-    """verify=False enruta al cliente inseguro; el resto al seguro."""
+    """verify=False enruta al cliente inseguro solo para el host permitido (BCV)."""
     used = []
-    http = HttpClient()
+    http = HttpClient(insecure_hosts={"bcv.local"})
     async with _recording_client(used, "secure") as secure, \
             _recording_client(used, "insecure") as insecure:
         http.set_shared_clients(secure=secure, insecure=insecure)
