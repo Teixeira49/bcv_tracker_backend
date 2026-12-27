@@ -5,6 +5,7 @@ from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, Al
 from api.models.market_request import MarketSelection, DB_MODES
 
 from api.core.alerts import AlertEvent, dispatch_alert
+from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
 from api.core.response.response_wrapper import api_response
 from api.services.dollar_services import DollarService
@@ -419,7 +420,7 @@ async def get_exchange_monitor_currencies():
 @router.put(
     "/update-currencies",
     tags=["Venezuela | Save Data"],
-    dependencies=[Depends(verify_write_access)],
+    dependencies=[Depends(enforce_write_rate_limit), Depends(verify_write_access)],
     summary="Actualiza y persiste las tasas según el Body por mercado",
     description="Persiste en la base de datos lo que indique el **Body por mercado** (máquina de estados, ver `MarketSelection`). Requiere autenticación de escritura mediante firma de Upstash QStash (`Upstash-Signature`) o `Authorization: Bearer <UPDATE_API_KEY>`. Solo aplican los modos **en vivo** (`solo-dolar`, `todas`, `average`, `ambas`, `own`, `own+monitor`); los modos de BD (`bd-*`) no son válidos aquí (persiste datos frescos). Un mercado **no mencionado** se trata como `off`. Ejecuta los fetch en paralelo y guarda tasas y fechas de plataforma (BCV/Exchange Monitor).",
     response_model=BaseResponse[UpdateCurrenciesResponseData],
@@ -429,6 +430,7 @@ async def get_exchange_monitor_currencies():
         200: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Base de datos actualizada correctamente"},
         207: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Actualización parcial: algunas fuentes se actualizaron y otras fallaron"},
         401: {"model": ErrorResponse, "description": "No autorizado (firma QStash o Bearer token inválido o ausente)"},
+        429: {"model": ErrorResponse, "description": "Demasiadas peticiones de escritura"},
         422: {"model": ErrorResponse, "description": "Body inválido (modo no permitido para el mercado, o modo 'bd-*' en update)"},
         408: {"model": ErrorResponse, "description": "Tiempo de espera agotado durante la actualización masiva"},
         502: {"model": ErrorResponse, "description": "Alguna de las fuentes seleccionadas no está disponible o respondió con un error"},

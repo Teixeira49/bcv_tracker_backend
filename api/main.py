@@ -187,7 +187,11 @@ try:
                     endpoint=f"{request.method} {request.url.path}",
                 )
             )
-        return error_response(message=str(exc.detail), status_code=exc.status_code)
+        return error_response(
+            message=str(exc.detail),
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):

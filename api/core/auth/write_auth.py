@@ -13,18 +13,43 @@ petición se rechaza con ``401 Unauthorized``.
 
 import hmac
 import os
+from typing import Optional
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Security
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from qstash import Receiver
 
 from api.core.logging.logger import get_logger
 
 logger = get_logger("auth")
 
+# Esquemas de seguridad declarados en OpenAPI con auto_error=False para
+# conservar la semántica fail-closed personalizada (401 con ErrorResponse) y
+# permitir autenticación alternativa (QStashSignature O BearerAuth).
+_qstash_signature_scheme = APIKeyHeader(
+    name="Upstash-Signature",
+    scheme_name="QStashSignature",
+    description="Firma criptográfica de Upstash QStash.",
+    auto_error=False,
+)
+_bearer_scheme = HTTPBearer(
+    scheme_name="BearerAuth",
+    description="Token Bearer manual (`UPDATE_API_KEY`).",
+    auto_error=False,
+)
 
-async def verify_write_access(request: Request) -> None:
+
+async def verify_write_access(
+    request: Request,
+    qstash_signature: Optional[str] = Security(_qstash_signature_scheme),
+    bearer_credentials: Optional[HTTPAuthorizationCredentials] = Security(_bearer_scheme),
+) -> None:
     """Verifica que la petición provenga de QStash o de un cliente con API key."""
-    signature = request.headers.get("Upstash-Signature")
+    signature = (
+        qstash_signature
+        if isinstance(qstash_signature, str)
+        else request.headers.get("Upstash-Signature")
+    )
     if signature:
         current_key = (os.getenv("QSTASH_CURRENT_SIGNING_KEY") or "").strip()
         next_key = (os.getenv("QSTASH_NEXT_SIGNING_KEY") or "").strip()
@@ -52,7 +77,11 @@ async def verify_write_access(request: Request) -> None:
             ) from exc
         return None
 
-    auth_header = request.headers.get("Authorization")
+    if isinstance(bearer_credentials, HTTPAuthorizationCredentials):
+        auth_header = f"{bearer_credentials.scheme} {bearer_credentials.credentials}"
+    else:
+        auth_header = request.headers.get("Authorization")
+
     if auth_header:
         scheme, _, token = auth_header.partition(" ")
         if scheme.lower() == "bearer":
