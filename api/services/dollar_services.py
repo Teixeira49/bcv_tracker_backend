@@ -68,7 +68,7 @@ class DollarService:
         :return: dict serializado del dólar oficial (``serialize_with_image``).
         """
         with source_guard(c.BCV_NAME):
-            content = await self.client.get_content(endpoints.OFF_MKT, verify=c.VERIFY)
+            content = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
             soup = BeautifulSoup(content, c.F_HTML)
             soup_target=soup.findAll(id=tag.ID_DOLAR)
             item = soup_target[0]
@@ -874,7 +874,7 @@ class DollarService:
     async def get_raw_bcv_currencies(self) -> List[Currency]:
         """Obtiene las tasas del BCV y devuelve una lista de objetos Currency sin serializar."""
         with source_guard(c.BCV_NAME):
-            url = await self.client.get_content(endpoints.OFF_MKT, verify=c.VERIFY)
+            url = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
             elements = []
             soup = BeautifulSoup(url, c.F_HTML)
 

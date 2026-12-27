@@ -51,9 +51,9 @@ async def lifespan(app: FastAPI):
     import httpx
     from api.utils.constants.constants import Constants as c
     secure_client = httpx.AsyncClient(verify=True)
-    # `verify=c.VERIFY` (False): cliente sin TLS reservado al host del BCV; el
-    # HttpClient solo lo usa cuando la llamada pide verify=False explícitamente.
-    insecure_client = httpx.AsyncClient(verify=c.VERIFY)
+    # `verify=c.BCV_VERIFY_TLS` (False): cliente sin TLS reservado al host del
+    # BCV; HttpClient solo lo usa cuando verify=False y el host coincide con BCV.
+    insecure_client = httpx.AsyncClient(verify=c.BCV_VERIFY_TLS)
     app.state.http_client = secure_client
     app.state.http_client_insecure = insecure_client
     try:
