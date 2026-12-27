@@ -147,6 +147,7 @@ try:
     from api.utils.constants.tags_metadata import tags_metadata
     from api.controller.docs_controller import router as docs_router
     from api.controller.health_controller import router as health_router
+    from api.controller.telegram_controller import router as telegram_router
 
     app.title = c.APP_NAME
     app.summary = c.APP_SUMMARY
@@ -165,6 +166,7 @@ try:
     # exponen URLs estables e independientes de la versión del contrato.
     app.include_router(docs_router)  # Inyectamos el router de documentación
     app.include_router(health_router) # Inyectamos el router de monitoreo
+    app.include_router(telegram_router)  # Webhook del bot de Telegram
 
     from fastapi import Request
     from starlette.exceptions import HTTPException as StarletteHTTPException

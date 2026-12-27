@@ -12,6 +12,10 @@ tags_metadata = [
         "description": "Endpoints internos protegidos para gestionar configuraciones dinámicas por tópico en `app_settings`.",
     },
     {
+        "name": "Telegram",
+        "description": "Webhook de integración con el bot de Telegram.",
+    },
+    {
         "name": "Root",
         "description": "Página de inicio y bienvenida de la API.",
     },

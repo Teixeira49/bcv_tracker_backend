@@ -145,6 +145,10 @@ Las principales librerías utilizadas en este proyecto son:
    # Alertas de error por correo vía Resend (opcionales en local):
    # RESEND_API_KEY=re_placeholder_api_key
    # ALERT_EMAIL_FROM=DolarTracker Alerts <onboarding@resend.dev>
+
+   # Bot de Telegram (opcionales en local; requeridas para webhook y alertas Telegram):
+   # TELEGRAM_BOT_TOKEN=123456:telegram_bot_token_placeholder
+   # TELEGRAM_WEBHOOK_SECRET=telegram_webhook_secret_placeholder
    ```
    > Si despliegas en Vercel, configura `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (y `UPDATE_API_KEY` si quieres disparos manuales) tanto en **Production** como en **Preview** para habilitar `PUT /api/v1/venezuela/update-currencies`.
    >
