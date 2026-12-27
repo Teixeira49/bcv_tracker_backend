@@ -8,19 +8,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import api_response
-from api.core.telegram import TelegramBotClient
+from api.core.telegram import TelegramBotClient, TelegramCommandHandler
+from api.core.telegram.commands import WELCOME_MESSAGE
 from api.models.schemas import BaseResponse, ErrorResponse
 
 logger = get_logger("telegram")
 
 router = APIRouter(prefix="/telegram", tags=["Telegram"])
 telegram_client = TelegramBotClient()
-
-WELCOME_MESSAGE = (
-    "¡Hola! Soy el bot de DolarTracker.\n"
-    "El webhook ya está conectado correctamente. "
-    "Pronto podrás consultar las tasas desde aquí."
-)
+command_handler = TelegramCommandHandler()
 
 
 async def verify_telegram_webhook_secret(request: Request) -> None:
@@ -38,21 +34,10 @@ async def verify_telegram_webhook_secret(request: Request) -> None:
         )
 
 
-def _extract_command(text: str) -> Optional[str]:
-    """Extrae el comando normalizado (ej. ``'/start'``) de un mensaje de texto."""
-    stripped = text.strip()
-    if not stripped:
-        return None
-    first_token = stripped.split()[0]
-    if not first_token.startswith("/"):
-        return None
-    return first_token.split("@", 1)[0].lower()
-
-
 @router.post(
     "/webhook",
     summary="Recibe updates del bot de Telegram vía webhook",
-    description="Endpoint invocado por Telegram Bot API para procesar mensajes entrantes. Valida `X-Telegram-Bot-Api-Secret-Token` en modo *fail-closed* y responde al comando mínimo `/start`.",
+    description="Endpoint invocado por Telegram Bot API para procesar mensajes entrantes. Valida `X-Telegram-Bot-Api-Secret-Token` en modo *fail-closed* y responde a `/start`, `/help`, `/tasas`, `/dolar`, `/mercado` y texto libre con fallback amigable.",
     dependencies=[Depends(verify_telegram_webhook_secret)],
     response_model=BaseResponse[dict],
     status_code=status.HTTP_200_OK,
@@ -62,7 +47,7 @@ def _extract_command(text: str) -> Optional[str]:
     },
 )
 async def telegram_webhook(request: Request):
-    """Procesa un update entrante de Telegram y responde al comando ``/start``."""
+    """Procesa un update entrante de Telegram y despacha comandos o fallback amigable."""
     try:
         payload = await request.json()
     except Exception:
@@ -78,10 +63,9 @@ async def telegram_webhook(request: Request):
         chat = message.get("chat") or {}
         chat_id = chat.get("id") if isinstance(chat, dict) else None
         text = message.get("text")
-        if chat_id is not None and isinstance(text, str):
-            command = _extract_command(text)
-            if command == "/start":
-                await telegram_client.send_message(chat_id, WELCOME_MESSAGE)
-                handled = True
+        if chat_id is not None and isinstance(text, str) and text.strip():
+            command, reply_text = await command_handler.handle_text(text)
+            await telegram_client.send_message(chat_id, reply_text, parse_mode="HTML")
+            handled = True
 
     return api_response({"handled": handled, "command": command})

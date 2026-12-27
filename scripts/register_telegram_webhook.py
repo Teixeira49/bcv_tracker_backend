@@ -24,7 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from api.core.telegram import TelegramBotClient
+from api.core.telegram import BOT_COMMANDS, TelegramBotClient
 
 WEBHOOK_PATH = "/telegram/webhook"
 
@@ -66,6 +66,11 @@ def parse_args(argv: List[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Elimina el webhook configurado en Telegram.",
     )
+    mode.add_argument(
+        "--commands",
+        action="store_true",
+        help="Registra únicamente el menú nativo de comandos (setMyCommands) en Telegram.",
+    )
     return parser.parse_args(argv)
 
 
@@ -74,9 +79,13 @@ async def _run_async(args: argparse.Namespace) -> int:
         base_url = (os.getenv("BACKEND_BASE_URL") or "").strip() or "https://example.com"
         webhook_url = build_webhook_url(base_url)
         has_secret = bool((os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip())
+        commands_list = ", ".join(f"/{item['command']}" for item in BOT_COMMANDS)
         print(
             f"[DRY-RUN] POST setWebhook -> url={webhook_url} "
             f"(secret_token={'configured' if has_secret else 'missing'})"
+        )
+        print(
+            f"[DRY-RUN] POST setMyCommands -> {len(BOT_COMMANDS)} comandos ({commands_list})"
         )
         return 0
 
@@ -99,6 +108,14 @@ async def _run_async(args: argparse.Namespace) -> int:
         print("Webhook eliminado correctamente.")
         return 0
 
+    if args.commands:
+        ok = await client.set_my_commands(BOT_COMMANDS)
+        if not ok:
+            print("No se pudieron registrar los comandos en Telegram.", file=sys.stderr)
+            return 1
+        print(f"Menú nativo de comandos registrado correctamente ({len(BOT_COMMANDS)} comandos).")
+        return 0
+
     secret = _require_env("TELEGRAM_WEBHOOK_SECRET")
     base_url = _require_env("BACKEND_BASE_URL")
     webhook_url = build_webhook_url(base_url)
@@ -108,7 +125,18 @@ async def _run_async(args: argparse.Namespace) -> int:
         print("No se pudo registrar el webhook en Telegram.", file=sys.stderr)
         return 1
 
-    print(f"Webhook registrado correctamente: {webhook_url}")
+    commands_ok = await client.set_my_commands(BOT_COMMANDS)
+    if not commands_ok:
+        print(
+            "Webhook registrado, pero no se pudo actualizar el menú nativo (setMyCommands).",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(
+        f"Webhook y menú nativo registrados correctamente: {webhook_url} "
+        f"({len(BOT_COMMANDS)} comandos)."
+    )
     return 0
 
 
