@@ -29,13 +29,13 @@ No se llama `APIResponse`: el nombre real y en uso en todo el proyecto es **`Bas
 ## El helper `api_response`
 
 ```python
-def api_response(data=None, detail=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS):
-    ...  # retorna un dict {"status": detail, "message": message, "data": data}
+def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS):
+    ...  # retorna un dict {"status": status, "message": message, "data": data}
 ```
 
 - **Devuelve un `dict`, no un `Response`.** Al retornar ese dict desde el endpoint, FastAPI aplica el `response_model=BaseResponse[T]` declarado: lo valida, lo serializa y **filtra** los campos ajenos al schema. Así la salida real coincide con el contrato de OpenAPI.
 - `data`: el payload. Si es `None`, la clave `data` se omite.
-- `detail`: rellena el campo `status` del envelope (por defecto `"Success"`).
+- `status`: rellena el campo `status` del envelope (por defecto `"Success"`).
 - `message`: mensaje de la operación.
 - El **código HTTP** lo gobierna el decorador de la ruta (`status_code=...`), no este helper.
 

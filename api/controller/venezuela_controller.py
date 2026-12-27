@@ -531,7 +531,7 @@ async def update_currencies(selection: MarketSelection, response: Response):
         response.status_code = status.HTTP_207_MULTI_STATUS
         return api_response(
             result,
-            detail=c.STATUS_PARTIAL_MSG,
+            status=c.STATUS_PARTIAL_MSG,
             message=c.STATUS_PARTIAL_DETAILS,
         )
     return api_response(result)
