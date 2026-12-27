@@ -175,6 +175,16 @@ try:
         # resto de la API, en lugar del `{"detail": ...}` por defecto de FastAPI.
         # Así el shape documentado en `responses={}` coincide con el real y el
         # frontend consume errores y éxitos con el mismo esquema.
+        if exc.status_code >= 500:
+            await dispatch_alert(
+                AlertEvent(
+                    source="api",
+                    error_type=f"HTTP{exc.status_code}",
+                    message=str(exc.detail),
+                    severity="error",
+                    endpoint=f"{request.method} {request.url.path}",
+                )
+            )
         return error_response(message=str(exc.detail), status_code=exc.status_code)
 
     @app.exception_handler(Exception)
@@ -183,7 +193,12 @@ try:
         # uniforme. Se registra el traceback en el servidor (no se pierde la
         # información) pero al cliente solo se le devuelve un mensaje genérico,
         # sin filtrar detalles internos.
-        logger.exception("Excepción no controlada en %s %s", request.method, request.url.path)
+        logger.exception(
+            "Excepción no controlada en %s %s",
+            request.method,
+            request.url.path,
+            extra={"skip_alert": True},
+        )
         await dispatch_alert(
             AlertEvent(
                 source="api",
