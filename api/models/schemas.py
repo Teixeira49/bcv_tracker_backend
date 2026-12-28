@@ -6,10 +6,18 @@ from api.utils.constants.constants import Constants as c
 T = TypeVar("T")
 
 
+class PaginationMeta(BaseModel):
+    page: int = Field(..., description="Número de página actual")
+    size: int = Field(..., description="Cantidad de elementos por página")
+    total: int = Field(..., description="Total de registros disponibles para la consulta")
+    total_pages: int = Field(..., description="Cantidad total de páginas disponibles")
+
+
 class BaseResponse(BaseModel, Generic[T]):
     status: str = Field(..., description="Estado de la respuesta (ej. Success)")
     message: str = Field(..., description="Detalle o mensaje de la operación")
     data: Optional[T] = Field(None, description="Datos de la respuesta")
+    meta: Optional[PaginationMeta] = Field(None, description="Metadatos de paginación")
 
 
 class CurrencySchema(BaseModel):
@@ -29,6 +37,22 @@ class CurrencySchema(BaseModel):
     change: float
     createDate: Optional[str] = None
     updateDate: Optional[str] = None
+    platform_img: Optional[str] = None
+
+
+class CurrencyHistorySchema(BaseModel):
+    id: int
+    country_code: str = c.DEFAULT_COUNTRY_CODE
+    code: str
+    name: str
+    platform: str
+    variant: Optional[str] = None
+    market_type: Optional[str] = None
+    asset_type: Optional[str] = None
+    source_date: Optional[str] = None
+    value: float
+    change: float
+    recorded_at: str
     platform_img: Optional[str] = None
 
 

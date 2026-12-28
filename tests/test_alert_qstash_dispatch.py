@@ -185,6 +185,7 @@ def test_internal_dispatch_with_valid_signature_and_bearer_returns_200(
         "status": c.STATUS_OK_MSG,
         "message": c.STATUS_OK_DEATILS,
         "data": {"results": {"alerts.email": True, "alerts.telegram": True}},
+        "meta": None,
     }
     assert captured_sig == {
         "curr": "sig_curr",
