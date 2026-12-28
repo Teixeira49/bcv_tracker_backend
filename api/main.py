@@ -43,17 +43,15 @@ async def lifespan(app: FastAPI):
     instancia se reutiliza, así que el pool persiste; se cierran limpiamente en
     el shutdown.
     """
-    import os
-    from api.core.config.config import Config
+    from api.core.config.config import Config, get_settings
 
-    db_url = os.getenv("DATABASE_URL", "").strip()
-    run_init_db = os.getenv("RUN_INIT_DB_ON_STARTUP", "").strip().lower() in (
-        "true",
-        "1",
-        "yes",
-        "on",
-    )
-    if Config.is_debug() or db_url.startswith("sqlite") or run_init_db:
+    settings = get_settings()
+    db_url = (settings.DATABASE_URL or "").strip()
+    if (
+        Config.is_debug()
+        or db_url.startswith("sqlite")
+        or settings.RUN_INIT_DB_ON_STARTUP
+    ):
         try:
             from api.services.bd_service import init_db
             init_db()
@@ -132,7 +130,7 @@ def custom_openapi():
     app.openapi_schema = openapi_schema
     return app.openapi_schema
 
-app.openapi = custom_openapi
+setattr(app, "openapi", custom_openapi)
 
 try:
     # Fail-fast: valida las variables de entorno requeridas antes de montar la
@@ -160,6 +158,8 @@ try:
     app.contact = c.APP_CONTACT
     app.openapi_tags = tags_metadata
 
+    from api.core.middleware import RequestIDMiddleware
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=Config.get_cors_origins(),
@@ -168,6 +168,14 @@ try:
         allow_headers=list(c.CORS_ALLOW_HEADERS),
         expose_headers=list(c.CORS_EXPOSE_HEADERS),
     )
+    # Middleware ASGI más externo: envuelve incluso ServerErrorMiddleware para
+    # garantizar X-Request-ID y request_id en errores 500 no controlados.
+    _orig_build_middleware_stack = app.build_middleware_stack
+
+    def _build_middleware_stack_with_request_id():
+        return RequestIDMiddleware(_orig_build_middleware_stack())
+
+    setattr(app, "build_middleware_stack", _build_middleware_stack_with_request_id)
     
     # Endpoints de negocio: el router de versión v1 se monta bajo `/api/v1`
     # (Constants.API_V1_STR). v1 ya ensambla los controllers por país, que
@@ -262,7 +270,6 @@ try:
 except Exception as e:
     # Fallback en caso de error de inicialización (completamente autocontenido:
     # no asume que Config, error_response ni los templates hayan importado).
-    import os
     from fastapi.responses import JSONResponse
 
     tb = traceback.format_exc()
@@ -271,14 +278,25 @@ except Exception as e:
     app.title = "DolarTracker - Import Error"
 
     def _fallback_is_debug() -> bool:
-        raw_debug = os.getenv("APP_DEBUG")
-        if raw_debug is not None and raw_debug.strip() != "":
-            norm = raw_debug.strip().lower()
-            if norm in ("true", "1", "yes", "on"):
-                return True
-            if norm in ("false", "0", "no", "off"):
-                return False
-        return os.getenv("ENV", "").strip().lower() in ("development", "dev", "local")
+        try:
+            from api.core.config.config import Config
+
+            return Config.is_debug()
+        except Exception:
+            import os
+
+            raw_debug = os.environ.get("APP_DEBUG")
+            if raw_debug is not None and raw_debug.strip() != "":
+                norm = raw_debug.strip().lower()
+                if norm in ("true", "1", "yes", "on"):
+                    return True
+                if norm in ("false", "0", "no", "off"):
+                    return False
+            return os.environ.get("ENV", "").strip().lower() in (
+                "development",
+                "dev",
+                "local",
+            )
 
     def _render_fallback_error_html(is_debug: bool) -> str:
         title = "Error de inicialización" if is_debug else "Servicio temporalmente no disponible"

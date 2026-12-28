@@ -1,12 +1,12 @@
 """Controller webhook para recibir updates del bot de Telegram."""
 
 import hmac
-import os
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from api.controller.venezuela_controller import dollar_service
+from api.core.config.config import get_settings
 from api.core.dependencies import (
     get_telegram_client,
     get_telegram_command_handler,
@@ -26,7 +26,7 @@ command_handler = TelegramCommandHandler(dollar_service=dollar_service)
 
 async def verify_telegram_webhook_secret(request: Request) -> None:
     """Valida ``X-Telegram-Bot-Api-Secret-Token`` en modo *fail-closed*."""
-    expected_secret = (os.getenv("TELEGRAM_WEBHOOK_SECRET") or "").strip()
+    expected_secret = (get_settings().TELEGRAM_WEBHOOK_SECRET or "").strip()
     header_secret = (request.headers.get("X-Telegram-Bot-Api-Secret-Token") or "").strip()
 
     if not expected_secret or not header_secret or not hmac.compare_digest(

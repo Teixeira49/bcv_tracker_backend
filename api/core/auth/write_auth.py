@@ -12,13 +12,13 @@ petición se rechaza con ``401 Unauthorized``.
 """
 
 import hmac
-import os
 from typing import Optional
 
 from fastapi import HTTPException, Request, Security
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from qstash import Receiver
 
+from api.core.config.config import get_settings
 from api.core.logging.logger import get_logger
 
 logger = get_logger("auth")
@@ -45,14 +45,15 @@ async def verify_write_access(
     bearer_credentials: Optional[HTTPAuthorizationCredentials] = Security(_bearer_scheme),
 ) -> None:
     """Verifica que la petición provenga de QStash o de un cliente con API key."""
+    settings = get_settings()
     signature = (
         qstash_signature
         if isinstance(qstash_signature, str)
         else request.headers.get("Upstash-Signature")
     )
     if signature:
-        current_key = (os.getenv("QSTASH_CURRENT_SIGNING_KEY") or "").strip()
-        next_key = (os.getenv("QSTASH_NEXT_SIGNING_KEY") or "").strip()
+        current_key = (settings.QSTASH_CURRENT_SIGNING_KEY or "").strip()
+        next_key = (settings.QSTASH_NEXT_SIGNING_KEY or "").strip()
         if not current_key or not next_key:
             logger.warning(
                 "Rechazada petición con Upstash-Signature: signing keys no configuradas."
@@ -77,6 +78,7 @@ async def verify_write_access(
             ) from exc
         return None
 
+    auth_header: Optional[str]
     if isinstance(bearer_credentials, HTTPAuthorizationCredentials):
         auth_header = f"{bearer_credentials.scheme} {bearer_credentials.credentials}"
     else:
@@ -85,7 +87,7 @@ async def verify_write_access(
     if auth_header:
         scheme, _, token = auth_header.partition(" ")
         if scheme.lower() == "bearer":
-            api_key = (os.getenv("UPDATE_API_KEY") or "").strip()
+            api_key = (settings.UPDATE_API_KEY or "").strip()
             clean_token = token.strip()
             if api_key and clean_token and hmac.compare_digest(clean_token, api_key):
                 return None

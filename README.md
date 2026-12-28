@@ -127,6 +127,9 @@ Las principales librerías utilizadas en este proyecto son:
    # Nivel de logging: DEBUG, INFO, WARNING, ERROR o CRITICAL (INFO por defecto).
    LOG_LEVEL=INFO
 
+   # Formato de logs (OPCIONAL): json | text. Por defecto 'text' en debug y 'json' en producción.
+   # LOG_FORMAT=json
+
    # Entorno y depuración (OPCIONALES). Si APP_DEBUG=true o ENV=development|dev|local,
    # se exponen diagnósticos de fallo de importación (/__import_error) y se habilita
    # init_db() en el lifespan. En producción déjalos omitidos o false/production.

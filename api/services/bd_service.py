@@ -3,15 +3,15 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 from typing import List
 
-from api.core.config.config import Config as c
+from api.core.config.config import get_settings
 from ..models.bd_currency import Base, Currency, PlatformDate
 from ..models.bd_setting import AppSetting  # noqa: F401 - registra la tabla en Base.metadata
 from api.utils.constants.constants import Constants
 from api.utils.helpers.helper import Helper
 
-# Lee la URL de la base de datos desde las variables de entorno.
-# El archivo .env que mostraste contiene esta variable. Vercel la inyectará automáticamente.
-DATABASE_URL = c.DATABASE_URL
+# Lee la URL de la base de datos desde la configuración tipada.
+# Vercel la inyectará automáticamente.
+DATABASE_URL = get_settings().DATABASE_URL
 
 if not DATABASE_URL:
     raise ValueError("No DATABASE_URL environment variable set")
