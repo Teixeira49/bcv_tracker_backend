@@ -5,6 +5,31 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [3.2.0] - 2026-12-27
+
+_The Operations, Alerts & Telegram Bot Update. Detalle completo en [`docs/release/RELEASE_v3.2.0.md`](docs/release/RELEASE_v3.2.0.md)._
+
+### Added
+- **Bot de Telegram completo e interactivo**: `TelegramBotClient` sobre `httpx`, endpoint webhook `POST /telegram/webhook` con validación *fail-closed* de `X-Telegram-Bot-Api-Secret-Token`, script CLI `scripts/register_telegram_webhook.py` (`--dry-run`, `--info`, `--delete`, `--commands`, `allowed_updates=["message", "callback_query"]`) y documentación en `docs/architecture/telegram-bot.md` (#76, #135).
+- **Comandos y UX interactiva en Telegram**: `/tasas`, `/dolar`, `/mercado <nombre>`, `/help`, `/start` con lectura desde BD (`saved-currencies`) por defecto, menú nativo (`setMyCommands`), fallback amigable, formato HTML con branding **DolarTracker**, teclados inline, manejo de `callback_query` (`editMessageText` + `answerCallbackQuery`) y paginación por plataforma (#77, #78).
+- **Canal de alertas en vivo por Telegram** (`TelegramAlertChannel`, tópico `alerts.telegram`) integrado en `AlertDispatcher` con escape HTML y truncamiento seguro (#114).
+- **Sistema de alertas por correo vía Resend** (`ResendEmailAlertChannel`, plantilla HTML y cooldown anti-spam por tópico) y captura genérica mediante `AlertLoggingHandler` + alertas en `HTTPException` 5xx (#113, #122).
+- **Configuraciones dinámicas (`app_settings`)**: tabla en PostgreSQL con migración Alembic `0003_add_app_settings_table`, servicio `settings_service` y endpoints CRUD protegidos bajo `/api/v1/admin/settings` (#111, #112).
+- **Cron serverless con Upstash QStash**: autenticación dual (`Upstash-Signature` o `Authorization: Bearer <UPDATE_API_KEY>`) en `PUT /api/v1/venezuela/update-currencies` y script declarativo `scripts/sync_qstash_schedules.py` (#107).
+- **Tolerancia a fallos parciales (`207 Multi-Status`)** en `update-currencies` con reintento por fuente y detalle estructurado de mercados exitosos/fallidos (PR #118).
+
+### Changed
+- `Constants.VERSION` actualizado a `3.2.0`.
+- Encabezado `Cache-Control` añadido a las respuestas de íconos estáticos (`/favicon.ico`, `/favicon.png`, `/apple-touch-icon.png`) (#5).
+
+### Fixed
+- Favicon borroso reemplazado por ICO multi-resolución y PNGs retina (`favicon.png`, `apple-touch-icon.png`) (#5).
+- Sanitización de errores internos, rechazo de tasas no finitas (`NaN`/`Inf`), omisión de reintentos ante timeout, matching case-insensitive de `ves/usd` en Airtm y soporte de separadores de miles en `formatCuValue` (PR #118).
+- Hotfix en `vercel.json` eliminando el catch-all rewrite que interceptaba rutas de la API (PRs #104, #105).
+
+### Removed
+- Workflow obsoleto `.github/workflows/main.yml` de scraping programado en GitHub Actions, reemplazado por Upstash QStash (#107).
+
 ## [3.1.0] - 2026-08-07
 
 _The Data Integrity Update. Detalle completo en [`docs/release/RELEASE_v3.1.0.md`](docs/release/RELEASE_v3.1.0.md)._
@@ -175,6 +200,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[3.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v2.1.1...v3.0.0
 [2.1.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v2.1.0...v2.1.1
