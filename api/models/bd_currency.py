@@ -284,6 +284,7 @@ class Currency(Base):
             else str(raw_market_type)
         )
         return {
+            "id": self.id,
             "country_code": self.country_code or c.DEFAULT_COUNTRY_CODE,
             "code": self.code,
             "name": self.name,
