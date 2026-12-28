@@ -5,6 +5,17 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.0.1] - 2026-12-28
+
+_The Post-Release Fixes & Hardening Patch. Detalle completo en [`docs/release/RELEASE_v4.0.1.md`](docs/release/RELEASE_v4.0.1.md)._
+
+### Fixed
+- **Migración Alembic `0004` en PostgreSQL**: ampliado `alembic_version.version_num` a `VARCHAR(128)` en PostgreSQL antes de aplicar `0004_normalize_schema_and_market_type` (37 caracteres), evitando el error `StringDataRightTruncation` sobre el límite por defecto `VARCHAR(32)`.
+- **Serialización de `id` en monedas guardadas**: incluido `"id": self.id` en `Currency.to_dict()` (`api/models/bd_currency.py`) para que los endpoints de lectura desde BD (`POST /api/v1/venezuela/saved-currencies`, etc.) retornen la clave primaria real sin queries adicionales; los endpoints en vivo mantienen `id: null` (#156, PR #158).
+
+### Security
+- **Protección de `GET /health/ready`**: protegido el readiness probe con `enforce_write_rate_limit` y `verify_write_access` (`Upstash-Signature` o `Authorization: Bearer <UPDATE_API_KEY>`) con respuestas `401`/`429` documentadas en OpenAPI y cubiertas en el guardrail de seguridad, previniendo abuso de CU-hours en Neon y exposición pública del estado de la BD; `GET /health` permanece público sin consultar BD (#157, PR #158).
+
 ## [4.0.0] - 2026-12-28
 
 _The Architecture, Normalization & History Update. Detalle completo en [`docs/release/RELEASE_v4.0.0.md`](docs/release/RELEASE_v4.0.0.md)._
@@ -227,6 +238,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.0.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.0.0...v3.1.0
