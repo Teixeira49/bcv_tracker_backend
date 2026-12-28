@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 from typing import List
@@ -48,6 +48,16 @@ def init_db():
     de que las tablas existan en entornos efímeros (serverless / cold start).
     """
     Base.metadata.create_all(bind=engine)
+
+
+def check_db_ready() -> bool:
+    """Verifica la conectividad real con la base de datos ejecutando ``SELECT 1``."""
+    session = SessionLocal()
+    try:
+        session.execute(text("SELECT 1"))
+        return True
+    finally:
+        session.close()
 
 def _variant_of(currency: Currency) -> str:
     """Variante efectiva de una moneda entrante, con el centinela aplicado.

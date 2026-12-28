@@ -114,3 +114,21 @@ class Config:
             if origins:
                 return origins
         return list(Constants.CORS_DEFAULT_ORIGINS)
+
+    @classmethod
+    def is_debug(cls) -> bool:
+        """Indica si el entorno opera en modo debug/desarrollo.
+
+        Lee ``APP_DEBUG`` (``true``/``1``/``yes``/``on`` o ``false``/``0``/``no``/``off``)
+        y, si no está definida, evalúa ``ENV`` (``development``/``dev``/``local``)
+        dinámicamente en tiempo de ejecución.
+        """
+        raw_debug = os.getenv("APP_DEBUG")
+        if raw_debug is not None and raw_debug.strip() != "":
+            normalized = raw_debug.strip().lower()
+            if normalized in ("true", "1", "yes", "on"):
+                return True
+            if normalized in ("false", "0", "no", "off"):
+                return False
+        raw_env = os.getenv("ENV", "")
+        return raw_env.strip().lower() in ("development", "dev", "local")

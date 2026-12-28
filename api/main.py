@@ -43,11 +43,22 @@ async def lifespan(app: FastAPI):
     instancia se reutiliza, así que el pool persiste; se cierran limpiamente en
     el shutdown.
     """
-    try:
-        from api.services.bd_service import init_db
-        init_db()
-    except Exception:
-        logger.exception("Fallo al inicializar el esquema de la BD en el arranque")
+    import os
+    from api.core.config.config import Config
+
+    db_url = os.getenv("DATABASE_URL", "").strip()
+    run_init_db = os.getenv("RUN_INIT_DB_ON_STARTUP", "").strip().lower() in (
+        "true",
+        "1",
+        "yes",
+        "on",
+    )
+    if Config.is_debug() or db_url.startswith("sqlite") or run_init_db:
+        try:
+            from api.services.bd_service import init_db
+            init_db()
+        except Exception:
+            logger.exception("Fallo al inicializar el esquema de la BD en el arranque")
 
     import httpx
     from api.utils.constants.constants import Constants as c
@@ -258,24 +269,72 @@ try:
         return HTMLResponse(content=html_content, status_code=200)
 
 except Exception as e:
-    # Fallback en caso de error de inicialización.
-    # Guardamos el mensaje en una variable propia: `e` se elimina al salir del
-    # bloque `except` (semántica de Python 3) y no estaría disponible dentro de
-    # los handlers definidos abajo.
+    # Fallback en caso de error de inicialización (completamente autocontenido:
+    # no asume que Config, error_response ni los templates hayan importado).
+    import os
+    from fastapi.responses import JSONResponse
+
     tb = traceback.format_exc()
     error_message = str(e)
+    logger.exception("Error crítico durante la inicialización de la app")
     app.title = "DolarTracker - Import Error"
 
-    @app.get("/", tags=["API - Error Handling"])
-    async def root_error():
-        """Root de respaldo: informa que la app falló al inicializar."""
-        return {
-            "status": "Critical Error during Initialization",
-            "message": error_message,
-            "details": "Check /__import_error for the full stack trace"
-        }
+    def _fallback_is_debug() -> bool:
+        raw_debug = os.getenv("APP_DEBUG")
+        if raw_debug is not None and raw_debug.strip() != "":
+            norm = raw_debug.strip().lower()
+            if norm in ("true", "1", "yes", "on"):
+                return True
+            if norm in ("false", "0", "no", "off"):
+                return False
+        return os.getenv("ENV", "").strip().lower() in ("development", "dev", "local")
 
-    @app.get("/__import_error", tags=["API - Error Handling"])
+    def _render_fallback_error_html(is_debug: bool) -> str:
+        title = "Error de inicialización" if is_debug else "Servicio temporalmente no disponible"
+        message = (
+            error_message
+            if is_debug
+            else "El servicio no está disponible en este momento. Intenta nuevamente más tarde."
+        )
+        detail_hint = "Modo debug activo: revisa el detalle técnico del fallo." if is_debug else None
+        debug_url = "/__import_error" if is_debug else None
+        try:
+            from api.utils.html.error_html import error_html
+            return error_html(
+                title=title,
+                message=message,
+                status_code=503,
+                detail_hint=detail_hint,
+                debug_url=debug_url,
+            )
+        except Exception:
+            import html as _html
+            safe_title = _html.escape(title, quote=True)
+            safe_message = _html.escape(message, quote=True)
+            return (
+                "<!DOCTYPE html><html lang='es'><head><meta charset='UTF-8'>"
+                f"<title>DolarTracker - {safe_title}</title></head>"
+                "<body style='background:#040A10;color:#fff;font-family:system-ui,sans-serif;"
+                "display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;'>"
+                "<main style='background:#0A243A;padding:32px;border-radius:16px;max-width:520px;text-align:center;'>"
+                f"<h1>{safe_title}</h1><p>{safe_message}</p></main></body></html>"
+            )
+
+    @app.get("/", response_class=HTMLResponse, tags=["API - Error Handling"], include_in_schema=False)
+    async def root_error():
+        """Root de respaldo: informa de forma segura que la app falló al inicializar."""
+        html_content = _render_fallback_error_html(_fallback_is_debug())
+        return HTMLResponse(content=html_content, status_code=503)
+
+    @app.get("/__import_error", tags=["API - Error Handling"], include_in_schema=False)
     async def import_error():
-        """Expone el traceback del fallo de importación para depuración."""
-        return {"traceback": tb.splitlines()}
+        """Expone el traceback del fallo de importación solo cuando debug está activo."""
+        if not _fallback_is_debug():
+            return JSONResponse(
+                status_code=404,
+                content={"status": "Error", "message": "Not Found"},
+            )
+        return JSONResponse(
+            status_code=200,
+            content={"traceback": tb.splitlines(), "message": error_message},
+        )
