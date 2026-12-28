@@ -1,0 +1,93 @@
+"""Proveedor de tasas P2P de OKX con recorte PAGE_LIMIT y degradación por par."""
+import asyncio
+from typing import Awaitable, Callable, List, Optional
+
+import httpx
+
+from api.core.errors.exceptions import SourceEmptyError
+from api.models.bd_currency import Currency
+from api.models.market_request import MarketName
+from api.providers.base import (
+    CRYPTO_P2P_PAIRS,
+    VARIANT_BY_TRADE_TYPE,
+    BaseRateProvider,
+    ProviderMetadata,
+)
+from api.services.dollar_endpoints import DollarEndpoints as endpoints
+from api.utils.constants.constants import Constants as c
+
+
+class OkxProvider(BaseRateProvider):
+    """Consulta el C2C de OKX tomando las mejores ``PAGE_LIMIT`` ofertas."""
+
+    metadata = ProviderMetadata(
+        market=MarketName.OKX,
+        platform_name=c.OKX_NAME,
+        logo_url=c.OKX_LOGO_URL,
+        country_code="VE",
+        has_source_date=False,
+    )
+
+    async def fetch_pair(
+        self,
+        client: Optional[httpx.AsyncClient],
+        asset: str = "USDT",
+        fiat: str = "VES",
+        trade_type: str = "Buy",
+    ) -> Currency:
+        """Obtiene el precio promedio de un par en el mercado P2P de OKX."""
+        side = "sell" if trade_type == "Buy" else "buy"
+        params = {
+            "quoteCurrency": fiat,
+            "baseCurrency": asset,
+            "side": side,
+            "paymentMethod": "all",
+            "userType": "all",
+            "receivingAds": "false",
+        }
+        headers = {"User-Agent": "Mozilla/5.0"}
+        with self.source_guard():
+            response = await self.client.get(
+                endpoints.getOkxP2P(),
+                params=params,
+                headers=headers,
+                client=client,
+            )
+            offers = (response.get("data") or {}).get(side) or []
+            prices = [float(offer["price"]) for offer in offers[: c.PAGE_LIMIT]]
+            if not prices:
+                raise SourceEmptyError(c.OKX_NAME)
+            average = sum(prices) / len(prices)
+
+            return self.create_currency(
+                asset,
+                "{}-{}".format("Tether" if asset == "USDT" else "USD Coin", trade_type),
+                average,
+                variant=VARIANT_BY_TRADE_TYPE[trade_type],
+            )
+
+    async def fetch_raw(
+        self,
+        pair_fetcher: Optional[Callable[..., Awaitable[Currency]]] = None,
+    ) -> List[Currency]:
+        """Obtiene USDT/USDC Buy/Sell omitiendo pares vacíos (degradación elegante)."""
+        fetcher = pair_fetcher or self.fetch_pair
+        with self.source_guard():
+            async with self.client.acquire() as client:
+                tasks = [
+                    fetcher(client, asset, "VES", trade_type)
+                    for asset, trade_type in CRYPTO_P2P_PAIRS
+                ]
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+
+            currencies: List[Currency] = []
+            for res in results:
+                if isinstance(res, SourceEmptyError):
+                    continue
+                if isinstance(res, BaseException):
+                    raise res
+                currencies.append(res)
+
+            if not currencies:
+                raise SourceEmptyError(c.OKX_NAME)
+            return currencies

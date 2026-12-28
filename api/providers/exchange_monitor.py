@@ -1,0 +1,98 @@
+"""Proveedor de tasas de Exchange Monitor (scraping híbrido HTML + CSRF + JSON)."""
+from typing import Any, Dict, List
+
+import httpx
+from bs4 import BeautifulSoup
+
+from api.core.errors.exceptions import SourceEmptyError, SourceParsingError
+from api.models.bd_currency import Currency
+from api.models.market_request import MarketName
+from api.providers.base import BaseRateProvider, ProviderMetadata, RawDatedRates
+from api.services.dollar_endpoints import DollarEndpoints as endpoints
+from api.utils.constants.constants import Constants as c
+from api.utils.constants.scrapping_tags import ScrappingTags as tag
+
+
+class ExchangeMonitorProvider(BaseRateProvider):
+    """Scraper híbrido con cliente efímero para aislar la cookie ``PHPSESSID``."""
+
+    metadata = ProviderMetadata(
+        market=MarketName.EXCHANGE_MONITOR,
+        platform_name=c.EXCHANGE_MONITOR_NAME,
+        logo_url=c.EXCHANGE_MONITOR_LOGO_URL,
+        country_code="VE",
+        has_source_date=True,
+    )
+
+    async def fetch_payload(self) -> Dict[str, Any]:
+        """Ejecuta el handshake CSRF (GET HTML + POST JSON) en un cliente efímero."""
+        # Exchange Monitor usa su propio AsyncClient efímero para aislar la
+        # cookie de sesión PHPSESSID entre requests, enrutando igualmente las
+        # llamadas a través de ``self.client`` para respetar mocks/timeout/TLS.
+        async with httpx.AsyncClient(
+            headers={"User-Agent": c.EM_USER_AGENT},
+            follow_redirects=True,
+        ) as ephemeral:
+            html = await self.client.get_content(
+                endpoints.EXCHANGE_MONITOR_PAGE,
+                client=ephemeral,
+            )
+            soup = BeautifulSoup(html, c.F_HTML)
+            meta = soup.find(tag.META_TAG, attrs={tag.KEY_META_NAME: tag.CSRF_META_NAME})
+            token = meta.attrs.get(tag.KEY_CONTENT) if meta else None
+            if not token:
+                raise SourceParsingError(
+                    c.EXCHANGE_MONITOR_NAME,
+                    detail="token CSRF ausente en el HTML",
+                )
+
+            headers = {
+                "X-CSRF-Token": str(token),
+                "X-Requested-With": "XMLHttpRequest",
+                "Referer": endpoints.EXCHANGE_MONITOR_PAGE,
+                "Origin": endpoints.EXCHANGE_MONITOR_ORIGIN,
+                "Accept": c.EM_ACCEPT,
+            }
+            payload = await self.client.post(
+                endpoints.getExchangeMonitorData(),
+                data={c.EM_TIMEZONE_KEY: c.EM_TIMEZONE},
+                headers=headers,
+                client=ephemeral,
+            )
+
+        if not payload.get(c.EM_KEY_SUCCESS) or not payload.get(c.EM_KEY_DATA):
+            raise SourceEmptyError(c.EXCHANGE_MONITOR_NAME)
+        return payload
+
+    def build_currency(self, item: Dict[str, Any]) -> Currency:
+        """Convierte una entrada del JSON de Exchange Monitor en ``Currency``."""
+        raw_id = item.get(c.EM_KEY_ID) or c.EMPTY_STRING
+        code = raw_id[len(c.EM_ID_PREFIX) :] if raw_id.startswith(c.EM_ID_PREFIX) else raw_id
+        name = item.get(c.EM_KEY_NAME_LARGE) or item.get(c.EM_KEY_NAME) or code
+        value = self.helper.formatCuValue(item.get(c.EM_KEY_RATE, "0"))
+        return self.create_currency(code, name, value)
+
+    async def fetch_all(self) -> RawDatedRates:
+        """Devuelve todas las entradas reportadas en vivo junto con la fecha."""
+        with self.source_guard():
+            payload = await self.fetch_payload()
+            date_str = (payload.get(c.EM_KEY_SETTINGS) or {}).get(c.EM_KEY_DATE)
+            currencies: List[Currency] = [
+                self.build_currency(item) for item in payload[c.EM_KEY_DATA]
+            ]
+            return {"date": date_str, "currencies": currencies}
+
+    async def fetch_raw(self) -> RawDatedRates:
+        """Devuelve solo el valor propio (``ve-em``) y el promedio (``ve-average``)."""
+        with self.source_guard():
+            payload = await self.fetch_payload()
+            date_str = (payload.get(c.EM_KEY_SETTINGS) or {}).get(c.EM_KEY_DATE)
+            wanted = {c.EM_ID_OWN, c.EM_ID_AVERAGE}
+            currencies = [
+                self.build_currency(item)
+                for item in payload[c.EM_KEY_DATA]
+                if item.get(c.EM_KEY_ID) in wanted
+            ]
+            if not currencies:
+                raise SourceEmptyError(c.EXCHANGE_MONITOR_NAME)
+            return {"date": date_str, "currencies": currencies}
