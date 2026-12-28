@@ -50,27 +50,18 @@ async def lifespan(app: FastAPI):
         logger.exception("Fallo al inicializar el esquema de la BD en el arranque")
 
     import httpx
+    from api.core.dependencies import attach_shared_resources, detach_shared_resources
     from api.utils.constants.constants import Constants as c
     secure_client = httpx.AsyncClient(verify=True)
     # `verify=c.BCV_VERIFY_TLS` (False): cliente sin TLS reservado al host del
     # BCV; HttpClient solo lo usa cuando verify=False y el host coincide con BCV.
     insecure_client = httpx.AsyncClient(verify=c.BCV_VERIFY_TLS)
-    app.state.http_client = secure_client
-    app.state.http_client_insecure = insecure_client
-    try:
-        from api.controller.venezuela_controller import dollar_service
-        dollar_service.client.set_shared_clients(secure=secure_client, insecure=insecure_client)
-    except Exception:
-        logger.exception("No se pudieron inyectar los clientes HTTP compartidos")
+    attach_shared_resources(app, secure_client, insecure_client)
 
     try:
         yield
     finally:
-        try:
-            from api.controller.venezuela_controller import dollar_service
-            dollar_service.client.set_shared_clients(secure=None, insecure=None)
-        except Exception:
-            logger.exception("No se pudieron limpiar los clientes HTTP compartidos")
+        detach_shared_resources(app)
         await secure_client.aclose()
         await insecure_client.aclose()
 

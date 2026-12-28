@@ -374,6 +374,10 @@ class TelegramCommandHandler:
             dollar_service = DollarService()
         self._dollar_service = dollar_service
 
+    def set_dollar_service(self, dollar_service: "DollarService") -> None:
+        """Actualiza la instancia compartida de ``DollarService``."""
+        self._dollar_service = dollar_service
+
     async def _read_markets(
         self, markets: Dict[MarketName, MarketMode]
     ) -> Tuple[Optional[List[dict]], Optional[str]]:
