@@ -48,9 +48,10 @@ async def test_yadio_dollar_usa_campo_rate():
     dollar = await service.getDollarByYadio()
 
     assert dollar["code"] == "USD"
-    assert dollar["name"] == "Dolar"
+    assert dollar["name"] == "Dólar"
     assert dollar["value"] == 402.5
     assert dollar["platform"] == c.YADIO_NAME
+    assert dollar["market_type"] == c.MARKET_TYPE_PARALLEL
 
 
 # --------------------------------------------------------------------------- #
@@ -68,8 +69,10 @@ async def test_binance_promedia_precios_de_las_ofertas():
     currency = await service.getCurrenciesByBinance(None, asset="USDT", fiat="VES", tradeType="Buy")
 
     assert currency.code == "USDT"
-    # createCurrency normaliza el nombre con str.capitalize() -> "Tether-buy".
-    assert currency.name == "Tether-buy"
+    # Opción A: nombre limpio sin sufijo de lado (el lado vive en variant).
+    assert currency.name == "Tether"
+    assert currency.variant == c.VARIANT_BUY
+    assert currency.market_type == c.MARKET_TYPE_PARALLEL
     assert currency.value == 810.0  # promedio de 800/810/820
     assert currency.platform == c.BINANCE_NAME
 
@@ -82,6 +85,7 @@ async def test_binance_usdc_sell_nombra_el_lado_correcto():
     currency = await service.getCurrenciesByBinance(None, asset="USDC", fiat="VES", tradeType="Sell")
 
     assert currency.code == "USDC"
-    # str.capitalize() -> "Usd coin-sell".
-    assert currency.name == "Usd coin-sell"
+    assert currency.name == "USD Coin"
+    assert currency.variant == c.VARIANT_SELL
+    assert currency.market_type == c.MARKET_TYPE_PARALLEL
     assert currency.value == 1005.0

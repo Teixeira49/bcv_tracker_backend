@@ -41,47 +41,90 @@ def isolated_rates_db(monkeypatch):
 
 def _seed_sample_rates(SessionFactory):
     with SessionFactory() as session:
+        catalog = bd_service.ensure_reference_catalog(session)
         session.add_all(
             [
                 Currency(
-                    code="USD",
-                    name="Dólar <BCV>",
-                    platform=c.BCV_NAME,
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USD"],
+                    platform_id=catalog.platform_ids[c.BCV_NAME],
                     variant=c.VARIANT_NA,
+                    market_type=c.MARKET_TYPE_OFFICIAL,
                     value=60.50,
                     change=1.25,
                 ),
                 Currency(
-                    code="EUR",
-                    name="Euro",
-                    platform=c.BCV_NAME,
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["EUR"],
+                    platform_id=catalog.platform_ids[c.BCV_NAME],
                     variant=c.VARIANT_NA,
+                    market_type=c.MARKET_TYPE_OFFICIAL,
                     value=65.10,
                     change=-0.30,
                 ),
                 Currency(
-                    code="USDT",
-                    name="Tether",
-                    platform=c.BINANCE_NAME,
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USDT"],
+                    platform_id=catalog.platform_ids[c.BINANCE_NAME],
                     variant=c.VARIANT_BUY,
+                    market_type=c.MARKET_TYPE_PARALLEL,
                     value=62.10,
                     change=0.50,
                 ),
                 Currency(
-                    code="USDC",
-                    name="USD Coin",
-                    platform=c.BINANCE_NAME,
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USDC"],
+                    platform_id=catalog.platform_ids[c.BINANCE_NAME],
                     variant=c.VARIANT_SELL,
+                    market_type=c.MARKET_TYPE_PARALLEL,
                     value=61.90,
                     change=0.0,
                 ),
                 Currency(
-                    code=c.EM_CODE_OWN,
-                    name="Exchange Monitor",
-                    platform=c.EXCHANGE_MONITOR_NAME,
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USD"],
+                    platform_id=catalog.platform_ids[c.EXCHANGE_MONITOR_NAME],
                     variant=c.VARIANT_NA,
+                    market_type=c.MARKET_TYPE_PARALLEL,
                     value=63.00,
                     change=0.10,
+                ),
+                Currency(
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USD"],
+                    platform_id=catalog.platform_ids[c.EXCHANGE_MONITOR_NAME],
+                    variant=c.VARIANT_AVERAGE,
+                    market_type=c.MARKET_TYPE_PARALLEL,
+                    value=62.80,
+                    change=0.05,
+                ),
+            ]
+        )
+        session.commit()
+
+
+def _seed_dolarapi_rates(SessionFactory):
+    with SessionFactory() as session:
+        catalog = bd_service.ensure_reference_catalog(session)
+        session.add_all(
+            [
+                Currency(
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USD"],
+                    platform_id=catalog.platform_ids[c.DOLARAPI_NAME],
+                    variant=c.VARIANT_NA,
+                    market_type=c.MARKET_TYPE_OFFICIAL,
+                    value=60.50,
+                    change=0.0,
+                ),
+                Currency(
+                    country_code="VE",
+                    currency_id=catalog.currency_ids["USD"],
+                    platform_id=catalog.platform_ids[c.DOLARAPI_NAME],
+                    variant=c.VARIANT_NA,
+                    market_type=c.MARKET_TYPE_PARALLEL,
+                    value=63.20,
+                    change=0.0,
                 ),
             ]
         )
@@ -154,7 +197,16 @@ async def test_mercado_command_handles_valid_aliases_and_invalid_inputs(isolated
     cmd_em, reply_em = await handler.handle_text("/mercado exchangemonitor")
     assert cmd_em == "/mercado"
     assert "Exchange Monitor" in reply_em
+    assert "USD (Paralelo)" in reply_em
+    assert "USD (Promedio)" in reply_em
     assert "Bs. 63.00" in reply_em
+
+    _seed_dolarapi_rates(isolated_rates_db)
+    cmd_da, reply_da = await handler.handle_text("/mercado dolarapi")
+    assert cmd_da == "/mercado"
+    assert "DolarAPI" in reply_da
+    assert "USD (Oficial)" in reply_da
+    assert "USD (Paralelo)" in reply_da
 
     cmd_missing, reply_missing = await handler.handle_text("/mercado")
     assert cmd_missing == "/mercado"

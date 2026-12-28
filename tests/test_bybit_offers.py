@@ -124,9 +124,9 @@ def test_average_by_asset_promedia_lados_disponibles():
     """average_by_asset promedia por activo; con un solo lado usa ese valor."""
     service = DollarService()
     currencies = [
-        service.createCurrency("USDT", "Tether-Buy", 828.0, c.BYBIT_NAME),
-        service.createCurrency("USDT", "Tether-Sell", 820.0, c.BYBIT_NAME),
-        service.createCurrency("USDC", "USD Coin-Sell", 742.0, c.BYBIT_NAME),  # solo un lado
+        service.createCurrency("USDT", "Tether", 828.0, c.BYBIT_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
+        service.createCurrency("USDT", "Tether", 820.0, c.BYBIT_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),
+        service.createCurrency("USDC", "USD Coin", 742.0, c.BYBIT_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),  # solo un lado
     ]
 
     averaged = {cur.code: cur.value for cur in service.average_by_asset(currencies, c.BYBIT_NAME)}

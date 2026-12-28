@@ -19,8 +19,12 @@ UPDATE = f"{c.API_V1_STR}/venezuela/update-currencies"
 
 def test_update_currencies_solo_airtm_persiste(monkeypatch):
     airtm_rows = [
-        venezuela_controller.dollar_service.createCurrency("USD", "Dolar-Buy", 1.0, c.AIRTM_NAME),
-        venezuela_controller.dollar_service.createCurrency("USD", "Dolar-Sell", 2.0, c.AIRTM_NAME),
+        venezuela_controller.dollar_service.createCurrency(
+            "USD", "Dólar", 1.0, c.AIRTM_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL
+        ),
+        venezuela_controller.dollar_service.createCurrency(
+            "USD", "Dólar", 2.0, c.AIRTM_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL
+        ),
     ]
     monkeypatch.setattr(
         venezuela_controller.dollar_service, "get_raw_airtm_currencies",

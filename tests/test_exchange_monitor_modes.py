@@ -19,12 +19,28 @@ from api.utils.constants.constants import Constants as c
 
 
 def _em_payload(service):
-    """Payload en vivo de EM con sus dos entradas propias (own + average)."""
+    """Payload en vivo de EM con sus dos entradas propias (USD na + USD average)."""
     return {
         "date": "2026-07-24",
         "currencies": [
-            service.createCurrency(c.EM_CODE_OWN, "Exchange Monitor", 1.0, c.EXCHANGE_MONITOR_NAME),
-            service.createCurrency(c.EM_CODE_AVERAGE, "Monitor Dolar", 2.0, c.EXCHANGE_MONITOR_NAME),
+            service.createCurrency(
+                "USD",
+                "Dólar",
+                1.0,
+                c.EXCHANGE_MONITOR_NAME,
+                variant=c.VARIANT_NA,
+                market_type=c.MARKET_TYPE_PARALLEL,
+                source_date="2026-07-24",
+            ),
+            service.createCurrency(
+                "USD",
+                "Dólar",
+                2.0,
+                c.EXCHANGE_MONITOR_NAME,
+                variant=c.VARIANT_AVERAGE,
+                market_type=c.MARKET_TYPE_PARALLEL,
+                source_date="2026-07-24",
+            ),
         ],
     }
 
@@ -37,7 +53,7 @@ async def test_em_own_devuelve_solo_valor_propio(monkeypatch):
 
     currencies, date = await service._live_market(MarketName.EXCHANGE_MONITOR, MarketMode.EM_OWN)
 
-    assert [cur.code for cur in currencies] == [c.EM_CODE_OWN]
+    assert [(cur.code, cur.variant) for cur in currencies] == [("USD", c.VARIANT_NA)]
     assert date == "2026-07-24"
 
 
@@ -49,7 +65,10 @@ async def test_em_own_monitor_devuelve_ambas(monkeypatch):
 
     currencies, _date = await service._live_market(MarketName.EXCHANGE_MONITOR, MarketMode.EM_OWN_MONITOR)
 
-    assert sorted(cur.code for cur in currencies) == sorted([c.EM_CODE_OWN, c.EM_CODE_AVERAGE])
+    assert sorted((cur.code, cur.variant) for cur in currencies) == sorted([
+        ("USD", c.VARIANT_NA),
+        ("USD", c.VARIANT_AVERAGE),
+    ])
 
 
 def test_em_rejects_invalid_mode():

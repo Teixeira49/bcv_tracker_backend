@@ -54,7 +54,7 @@ def _mock_client(service, payload=PAYLOAD, html=PAGE_HTML):
 
 @pytest.mark.asyncio
 async def test_em_live_devuelve_todos_los_mercados():
-    """El endpoint en vivo expone valor propio + promedio + el resto de mercados."""
+    """El endpoint en vivo expone valor propio (USD) + promedio (USD) + el resto de mercados."""
     service = DollarService()
     _mock_client(service)
 
@@ -62,27 +62,39 @@ async def test_em_live_devuelve_todos_los_mercados():
 
     assert result["date"] == "2026-07-09 00:31:09"
     assert len(result["currencies"]) == 4
-    codes = {cur["code"] for cur in result["currencies"]}
-    assert codes == {"em", "md", "average", "bcv"}
-    # Todas quedan bajo la plataforma Exchange Monitor, con su logo.
+    codes = [(cur["code"], cur["variant"]) for cur in result["currencies"]]
+    assert codes == [
+        ("USD", c.VARIANT_NA),
+        ("md", c.VARIANT_NA),
+        ("USD", c.VARIANT_AVERAGE),
+        ("bcv", c.VARIANT_NA),
+    ]
+    # Todas quedan bajo la plataforma Exchange Monitor, con market_type='parallel' y su logo.
     assert all(cur["platform"] == c.EXCHANGE_MONITOR_NAME for cur in result["currencies"])
+    assert all(cur["market_type"] == c.MARKET_TYPE_PARALLEL for cur in result["currencies"])
     assert all(cur["platform_img"] == c.EXCHANGE_MONITOR_LOGO_URL for cur in result["currencies"])
-    em = next(cur for cur in result["currencies"] if cur["code"] == "em")
+    em = next(
+        cur for cur in result["currencies"] if cur["code"] == "USD" and cur["variant"] == c.VARIANT_NA
+    )
     assert em["value"] == 782.74
 
 
 @pytest.mark.asyncio
 async def test_em_persistencia_solo_valor_propio_y_promedio():
-    """La persistencia guarda únicamente el valor propio (em) y el promedio."""
+    """La persistencia guarda únicamente el valor propio (na) y el promedio (average) como USD."""
     service = DollarService()
     _mock_client(service)
 
     result = await service.get_raw_exchange_monitor_currencies()
 
-    codes = {cur.code for cur in result["currencies"]}
-    assert codes == {"em", "average"}  # se descartan md, bcv, etc.
+    pairs = {(cur.code, cur.variant, cur.market_type) for cur in result["currencies"]}
+    assert pairs == {
+        ("USD", c.VARIANT_NA, c.MARKET_TYPE_PARALLEL),
+        ("USD", c.VARIANT_AVERAGE, c.MARKET_TYPE_PARALLEL),
+    }
     assert result["date"] == "2026-07-09 00:31:09"
     assert all(cur.platform == c.EXCHANGE_MONITOR_NAME for cur in result["currencies"])
+    assert all(cur.source_date == "2026-07-09 00:31:09" for cur in result["currencies"])
 
 
 @pytest.mark.asyncio

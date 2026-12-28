@@ -42,16 +42,6 @@ def test_save_currencies_to_db_does_not_call_init_db():
     mock_init.assert_not_called()
 
 
-def test_save_platform_date_does_not_call_init_db():
-    """``save_platform_date`` ya no crea el esquema por escritura."""
-    fake_session = MagicMock()
-    fake_session.query.return_value.filter.return_value.first.return_value = None
-    with patch("api.services.bd_service.init_db") as mock_init, \
-            patch("api.services.bd_service.SessionLocal", return_value=fake_session):
-        bd_service.save_platform_date("Banco Central de Venezuela", "2026-07-24")
-    mock_init.assert_not_called()
-
-
 def test_alembic_migration_matches_models(tmp_path):
     """La migración inicial refleja el esquema de los modelos ORM.
 

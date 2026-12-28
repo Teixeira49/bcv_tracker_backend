@@ -67,7 +67,8 @@ class ProviderMetadata:
     market: MarketName
     platform_name: str
     logo_url: str
-    country_code: str = "VE"
+    country_code: str = c.DEFAULT_COUNTRY_CODE
+    default_market_type: str = c.MARKET_TYPE_NA
     has_source_date: bool = False
     supports_dollar_only: bool = False
 
@@ -112,9 +113,18 @@ class BaseRateProvider(ABC):
         platform: Optional[str] = None,
         change: float = 0.0,
         variant: str = c.VARIANT_NA,
+        market_type: Optional[str] = None,
+        source_date: Optional[str] = None,
+        country_code: Optional[str] = None,
     ) -> Currency:
         """Construye un ``Currency`` normalizado delegando en la fábrica compartida si existe."""
         target_platform = platform if platform is not None else self.metadata.platform_name
+        target_market_type = (
+            market_type if market_type is not None else self.metadata.default_market_type
+        )
+        target_country_code = (
+            country_code if country_code is not None else self.metadata.country_code
+        )
         if self._currency_factory is not None:
             return self._currency_factory(
                 code,
@@ -123,13 +133,19 @@ class BaseRateProvider(ABC):
                 target_platform,
                 change=change,
                 variant=variant,
+                market_type=target_market_type,
+                source_date=source_date,
+                country_code=target_country_code,
             )
         now = self.helper.getZoneTime()
         return Currency(
+            country_code=target_country_code,
             code=code.strip(),
-            name=name.strip().capitalize(),
+            name=name.strip(),
             platform=target_platform,
             variant=variant,
+            market_type=target_market_type,
+            source_date=source_date,
             value=value,
             change=change,
             createDate=now,

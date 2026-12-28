@@ -20,14 +20,29 @@ class BcvProvider(BaseRateProvider):
         market=MarketName.BCV,
         platform_name=c.BCV_NAME,
         logo_url=c.BCV_LOGO_URL,
-        country_code="VE",
+        country_code=c.DEFAULT_COUNTRY_CODE,
+        default_market_type=c.MARKET_TYPE_OFFICIAL,
         has_source_date=True,
         supports_dollar_only=True,
     )
 
+    @staticmethod
+    def _clean_name(code: str, raw_name: object) -> str:
+        clean_code = code.strip().upper()
+        if clean_code in c.CANONICAL_CURRENCY_NAMES:
+            return c.CANONICAL_CURRENCY_NAMES[clean_code]
+        return str(raw_name or c.EMPTY_STRING).strip().capitalize()
+
+    @staticmethod
+    def _extract_date(soup: BeautifulSoup) -> Optional[str]:
+        date_elements = soup.find_all(class_=tag.CLASS_DATE)
+        raw_date = date_elements[0].attrs.get(tag.KEY_DATE) if date_elements else None
+        return raw_date if isinstance(raw_date, str) else None
+
     def parse_dollar_html(self, content: bytes) -> Currency:
         """Parsea el bloque USD del HTML del BCV (síncrono; se invoca vía ``to_thread``)."""
         soup = BeautifulSoup(content, c.F_HTML)
+        date_str = self._extract_date(soup)
         soup_target = soup.find_all(id=tag.ID_DOLAR)
         item = soup_target[0]
         get_code, get_currency, get_name = (
@@ -37,18 +52,20 @@ class BcvProvider(BaseRateProvider):
         )
         if get_code is None or get_currency is None:
             raise SourceParsingError(c.BCV_NAME, detail="estructura del dólar ausente en el HTML")
+        code = get_code.text.strip().upper()
         return self.create_currency(
-            get_code.text,
-            str(get_name or c.EMPTY_STRING),
+            code,
+            self._clean_name(code, get_name),
             self.helper.formatCuValue(get_currency.text),
+            variant=c.VARIANT_NA,
+            market_type=c.MARKET_TYPE_OFFICIAL,
+            source_date=date_str,
         )
 
     def parse_all_html(self, content: bytes) -> RawDatedRates:
         """Parsea fecha y todas las divisas del HTML del BCV (síncrono; vía ``to_thread``)."""
         soup = BeautifulSoup(content, c.F_HTML)
-        date_elements = soup.find_all(class_=tag.CLASS_DATE)
-        raw_date = date_elements[0].attrs.get(tag.KEY_DATE) if date_elements else None
-        date_str: Optional[str] = raw_date if isinstance(raw_date, str) else None
+        date_str = self._extract_date(soup)
 
         elements: List[Currency] = []
         currencies_soup = soup.find_all(class_=tag.CLASS_CURRENCY)
@@ -60,11 +77,15 @@ class BcvProvider(BaseRateProvider):
             )
             if get_code is None or get_currency is None:
                 raise SourceParsingError(c.BCV_NAME, detail="estructura de divisa incompleta en el HTML")
+            code = get_code.text.strip().upper()
             elements.append(
                 self.create_currency(
-                    get_code.text,
-                    str(get_name or c.EMPTY_STRING),
+                    code,
+                    self._clean_name(code, get_name),
                     self.helper.formatCuValue(get_currency.text),
+                    variant=c.VARIANT_NA,
+                    market_type=c.MARKET_TYPE_OFFICIAL,
+                    source_date=date_str,
                 )
             )
         return {"date": date_str, "currencies": elements}

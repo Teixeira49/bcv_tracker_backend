@@ -98,6 +98,7 @@ async def test_getSavedCurrencies_serializa_filas_con_id_y_logo(monkeypatch):
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
     from api.models.bd_currency import Base, Currency
+    import api.services.bd_service as bd_service
 
     engine = create_engine(
         "sqlite:///:memory:",
@@ -107,8 +108,27 @@ async def test_getSavedCurrencies_serializa_filas_con_id_y_logo(monkeypatch):
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     seed = factory()
-    seed.add(Currency(code="EUR", name="Euro", platform=c.BCV_NAME, value=110.0))   # id 1
-    seed.add(Currency(code="USD", name="Dolar", platform=c.BCV_NAME, value=100.0))  # id 2
+    catalog = bd_service.ensure_reference_catalog(seed)
+    seed.add(
+        Currency(
+            country_code="VE",
+            currency_id=catalog.currency_ids["EUR"],
+            platform_id=catalog.platform_ids[c.BCV_NAME],
+            variant=c.VARIANT_NA,
+            market_type=c.MARKET_TYPE_OFFICIAL,
+            value=110.0,
+        )
+    )  # id 1
+    seed.add(
+        Currency(
+            country_code="VE",
+            currency_id=catalog.currency_ids["USD"],
+            platform_id=catalog.platform_ids[c.BCV_NAME],
+            variant=c.VARIANT_NA,
+            market_type=c.MARKET_TYPE_OFFICIAL,
+            value=100.0,
+        )
+    )  # id 2
     seed.commit()
     seed.close()
     monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)

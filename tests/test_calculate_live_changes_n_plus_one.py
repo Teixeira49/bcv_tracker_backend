@@ -1,16 +1,11 @@
 """Issue #27: eliminar el N+1 en ``calculate_live_changes``.
 
-Antes, ``calculate_live_changes`` ejecutaba **una consulta por moneda** dentro
-del bucle (patrón N+1) para leer el valor previo y calcular el ROC. Ahora
-precarga todos los valores previos en **una sola** consulta ``IN`` sobre el par
-``(code, platform)``.
-
 Estos tests fijan el contrato:
 
-- El número de consultas SELECT es **constante (1)** e independiente de la
-  cantidad de monedas.
-- El ROC calculado por moneda es correcto (valor previo de su ``(code,
-  platform)``) y degrada a ``0.0`` cuando no hay valor previo en la BD.
+- El número de consultas SELECT es **constante (1)** (JOIN único sobre la clave
+  de 5 ejes) e independiente de la cantidad de monedas.
+- El ROC calculado por moneda es correcto (valor previo de su 5-tupla) y
+  degrada a ``0.0`` cuando no hay valor previo en la BD.
 """
 import pytest
 from sqlalchemy import create_engine, event
@@ -18,17 +13,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from api.models.bd_currency import Base, Currency
+import api.services.bd_service as bd_service
 from api.services.dollar_services import DollarService
+from api.utils.constants.constants import Constants as c
 
 
 @pytest.fixture
-def seeded_session_factory():
-    """SessionLocal ligado a una BD SQLite en memoria con valores previos.
-
-    Usa ``StaticPool`` + ``check_same_thread=False`` para que la MISMA base en
-    memoria sea visible desde el hilo de ``run_in_executor`` donde corre la
-    consulta (sin esto, cada conexión SQLite ``:memory:`` sería una BD vacía).
-    """
+def seeded_session_factory(monkeypatch):
+    """SessionLocal ligado a una BD SQLite en memoria con valores previos."""
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -36,14 +28,37 @@ def seeded_session_factory():
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    monkeypatch.setattr(bd_service, "SessionLocal", factory)
+    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
 
     seed = factory()
     try:
-        # Valores previos almacenados (base del ROC).
+        catalog = bd_service.ensure_reference_catalog(seed)
         seed.add_all([
-            Currency(code="USD", platform="Banco Central de Venezuela", value=100.0),
-            Currency(code="EUR", platform="Banco Central de Venezuela", value=200.0),
-            Currency(code="USDT", platform="Binance", value=40.0),
+            Currency(
+                country_code="VE",
+                currency_id=catalog.currency_ids["USD"],
+                platform_id=catalog.platform_ids[c.BCV_NAME],
+                variant=c.VARIANT_NA,
+                market_type=c.MARKET_TYPE_OFFICIAL,
+                value=100.0,
+            ),
+            Currency(
+                country_code="VE",
+                currency_id=catalog.currency_ids["EUR"],
+                platform_id=catalog.platform_ids[c.BCV_NAME],
+                variant=c.VARIANT_NA,
+                market_type=c.MARKET_TYPE_OFFICIAL,
+                value=200.0,
+            ),
+            Currency(
+                country_code="VE",
+                currency_id=catalog.currency_ids["USDT"],
+                platform_id=catalog.platform_ids[c.BINANCE_NAME],
+                variant=c.VARIANT_BUY,
+                market_type=c.MARKET_TYPE_PARALLEL,
+                value=40.0,
+            ),
         ])
         seed.commit()
     finally:
@@ -65,16 +80,15 @@ def _count_selects(engine):
 
 
 @pytest.mark.asyncio
-async def test_calculate_live_changes_issues_single_query(seeded_session_factory, monkeypatch):
-    """Con N monedas se ejecuta una sola consulta (no N)."""
-    engine, factory = seeded_session_factory
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+async def test_calculate_live_changes_issues_single_query(seeded_session_factory):
+    """Con N monedas se ejecuta una sola consulta JOIN (no N)."""
+    engine, _ = seeded_session_factory
 
     service = DollarService()
     live = [
-        service.createCurrency("USD", "Dolar", 110.0, "Banco Central de Venezuela"),
-        service.createCurrency("EUR", "Euro", 200.0, "Banco Central de Venezuela"),
-        service.createCurrency("USDT", "Tether", 50.0, "Binance"),
+        service.createCurrency("USD", "Dólar", 110.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL),
+        service.createCurrency("EUR", "Euro", 200.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL),
+        service.createCurrency("USDT", "Tether", 50.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
     ]
 
     counter = _count_selects(engine)
@@ -84,23 +98,22 @@ async def test_calculate_live_changes_issues_single_query(seeded_session_factory
 
 
 @pytest.mark.asyncio
-async def test_calculate_live_changes_computes_roc_per_currency(seeded_session_factory, monkeypatch):
+async def test_calculate_live_changes_computes_roc_per_currency(seeded_session_factory):
     """El ROC por moneda usa su valor previo; sin base previa degrada a 0.0."""
-    engine, factory = seeded_session_factory
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    _ = seeded_session_factory
 
     service = DollarService()
     live = [
-        service.createCurrency("USD", "Dolar", 110.0, "Banco Central de Venezuela"),   # 100 -> 110 = +10%
-        service.createCurrency("EUR", "Euro", 150.0, "Banco Central de Venezuela"),    # 200 -> 150 = -25%
-        service.createCurrency("USDT", "Tether", 50.0, "Binance"),                     # 40 -> 50 = +25%
-        service.createCurrency("BTC", "Bitcoin", 999.0, "Yadio.io"),                   # sin previo -> 0.0
+        service.createCurrency("USD", "Dólar", 110.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL),
+        service.createCurrency("EUR", "Euro", 150.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL),
+        service.createCurrency("USDT", "Tether", 50.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
+        service.createCurrency("BTC", "Bitcoin", 999.0, c.YADIO_NAME, market_type=c.MARKET_TYPE_PARALLEL),
     ]
 
     result = await service.calculate_live_changes(live)
-    changes = {(c.code, c.platform): c.change for c in result}
+    changes = {(cur.code, cur.platform): cur.change for cur in result}
 
-    assert changes[("USD", "Banco Central de Venezuela")] == pytest.approx(10.0)
-    assert changes[("EUR", "Banco Central de Venezuela")] == pytest.approx(-25.0)
-    assert changes[("USDT", "Binance")] == pytest.approx(25.0)
-    assert changes[("BTC", "Yadio.io")] == 0.0
+    assert changes[("USD", c.BCV_NAME)] == pytest.approx(10.0)
+    assert changes[("EUR", c.BCV_NAME)] == pytest.approx(-25.0)
+    assert changes[("USDT", c.BINANCE_NAME)] == pytest.approx(25.0)
+    assert changes[("BTC", c.YADIO_NAME)] == 0.0

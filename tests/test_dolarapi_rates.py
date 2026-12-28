@@ -31,8 +31,11 @@ async def test_dolarapi_mapea_oficial_y_paralelo():
 
     assert len(currencies) == 2
     assert all(cur.platform == c.DOLARAPI_NAME for cur in currencies)
-    values = sorted(cur.value for cur in currencies)
-    assert values == [737.23, 843.32]
+    assert all(cur.name == "Dólar" and cur.variant == c.VARIANT_NA for cur in currencies)
+    assert [(cur.market_type, cur.value) for cur in currencies] == [
+        (c.MARKET_TYPE_OFFICIAL, 737.23),
+        (c.MARKET_TYPE_PARALLEL, 843.32),
+    ]
 
 
 @pytest.mark.asyncio
