@@ -1,6 +1,9 @@
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse
 
+from api.utils.html.head_links import FAVICON_EXTRA_LINKS_HTML
+
+
 def get_custom_swagger_html(app):
     # Generamos el HTML base de Swagger UI proporcionado por FastAPI
     html_response = get_swagger_ui_html(
@@ -87,11 +90,10 @@ def get_custom_swagger_html(app):
     </style>
     """
     
-    # Inyectamos los favicons adicionales y el CSS personalizado justo antes de </head>
-    favicon_links = """
-    <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
-    """
-    custom_html = html_content.replace('</head>', f'{favicon_links}\n{custom_css}\n</head>')
+    # Inyectamos los favicons adicionales compartidos y el CSS personalizado justo antes de </head>
+    custom_html = html_content.replace(
+        '</head>',
+        f'{FAVICON_EXTRA_LINKS_HTML}\n{custom_css}\n</head>',
+    )
     
     return HTMLResponse(content=custom_html)

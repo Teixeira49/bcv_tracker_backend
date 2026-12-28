@@ -1,27 +1,26 @@
+import html
+
+from api.utils.html.head_links import (
+    THEME_V2_CSS_VARS,
+    THEME_V2_FONT_FAMILY,
+    render_head_tags,
+)
+
+
 def health_html(app_name: str, version: str):
+    safe_name = html.escape(app_name, quote=True)
+    safe_version = html.escape(version, quote=True)
+    head_tags = render_head_tags(f"{app_name} - Health Check")
+
     return f"""
     <!DOCTYPE html>
     <html lang="es">
     <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>{app_name} - Health Check</title>
-        <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">
-        <link rel="icon" href="/favicon.ico" sizes="any">
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+{head_tags}
         <style>
-            :root {{
-                --primary-main: #02466D;
-                --secondary-main: #064469;
-                --bg-gradient-start: #0B2B43;
-                --bg-gradient-end: #040A10;
-                --surface-card: #0A243A;
-                --text-primary: #FFFFFF;
-                --text-secondary: #8AA0B1;
-                --success: #39E079;
-            }}
+{THEME_V2_CSS_VARS}
             body {{
-                font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+                font-family: {THEME_V2_FONT_FAMILY};
                 background: linear-gradient(135deg, var(--bg-gradient-start), var(--bg-gradient-end));
                 color: var(--text-primary);
                 display: flex;
@@ -54,7 +53,7 @@ def health_html(app_name: str, version: str):
                 margin-bottom: 2rem;
             }}
             .status-text {{
-                color: var(--success);
+                color: var(--semantic-success);
                 font-size: 22px;
                 font-weight: 800;
                 text-transform: uppercase;
@@ -67,7 +66,7 @@ def health_html(app_name: str, version: str):
             .pulse-dot {{
                 width: 12px;
                 height: 12px;
-                background-color: var(--success);
+                background-color: var(--semantic-success);
                 border-radius: 50%;
                 box-shadow: 0 0 0 0 rgba(57, 224, 121, 0.7);
                 animation: pulse 1.5s infinite;
@@ -109,7 +108,7 @@ def health_html(app_name: str, version: str):
                     <div class="pulse-dot"></div>
                     All Systems Operational
                 </div>
-                <p class="info-text">Service: {app_name} (API v{version})</p>
+                <p class="info-text">Service: {safe_name} (API v{safe_version})</p>
                 <p class="info-text" style="margin-top: 0.5rem; font-size: 13px;">Status Code: 200 OK</p>
             </div>
             <a href="/" class="btn">Volver a Inicio</a>
