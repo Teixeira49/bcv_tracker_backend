@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Union
 import httpx
 
 from api.core.logging.logger import get_logger
+from api.utils.constants.constants import Constants as c
 
 logger = get_logger("telegram")
 
@@ -19,11 +20,16 @@ class TelegramBotClient:
         self,
         token: Optional[str] = None,
         client: Optional[httpx.AsyncClient] = None,
-        timeout: float = 10.0,
+        timeout: float = c.HTTP_TIMEOUT,
     ):
         self._token = token
         self._client = client
+        self._shared_client: Optional[httpx.AsyncClient] = None
         self._timeout = timeout
+
+    def set_shared_client(self, client: Optional[httpx.AsyncClient]) -> None:
+        """Registra o limpia el ``httpx.AsyncClient`` compartido a nivel de app."""
+        self._shared_client = client
 
     def _resolve_token(self) -> str:
         if self._token is not None:
@@ -53,6 +59,12 @@ class TelegramBotClient:
         try:
             if self._client is not None:
                 response = await self._client.post(url, json=body)
+            elif self._shared_client is not None and not getattr(
+                self._shared_client, "is_closed", False
+            ):
+                response = await self._shared_client.post(
+                    url, json=body, timeout=self._timeout
+                )
             else:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     response = await client.post(url, json=body)

@@ -4,6 +4,7 @@ import httpx
 import asyncio
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, TypedDict, Union, cast
 
+from api.core.cache.ttl_cache import RateCacheStore, live_rate_cache
 from api.core.client.http_client import HttpClient
 from api.core.errors.exceptions import (
     ExternalSourceError,
@@ -68,9 +69,194 @@ class DollarService:
         c.EXCHANGE_MONITOR_NAME: c.EXCHANGE_MONITOR_LOGO_URL,
     }
 
-    def __init__(self):
-        self.client = HttpClient()
+    def __init__(
+        self,
+        cache: Optional[RateCacheStore] = None,
+        client: Optional[HttpClient] = None,
+    ) -> None:
+        self.client = client if client is not None else HttpClient()
+        self.cache: RateCacheStore = cache if cache is not None else live_rate_cache
         self.helper = Helper()
+
+    def invalidate_market_cache(self, market: str) -> int:
+        """Invalida todas las entradas de caché pertenecientes a ``market``."""
+        return self.cache.invalidate_prefix(f"{market}:")
+
+    async def _fetch_p2p_serialized(
+        self,
+        raw_fetcher: Callable[[], Awaitable[List[Currency]]],
+        platform: str,
+        averaged: bool = False,
+    ) -> List[Dict[str, Any]]:
+        currencies = await raw_fetcher()
+        if averaged:
+            currencies = self.average_by_asset(currencies, platform)
+        return [self.serialize_with_image(cur) for cur in currencies]
+
+    async def get_cached_bcv_currencies(self) -> SerializedDatedRates:
+        """Devuelve tasas del BCV desde caché TTL o consulta la fuente en MISS."""
+        return cast(
+            SerializedDatedRates,
+            await self.cache.get_or_fetch(
+                "bcv:all", c.CACHE_TTL_BCV_SECONDS, self.getCurrenciesByBCV
+            ),
+        )
+
+    async def get_cached_bcv_dollar(self) -> Dict[str, Any]:
+        """Devuelve dólar del BCV desde caché TTL o consulta la fuente en MISS."""
+        return cast(
+            Dict[str, Any],
+            await self.cache.get_or_fetch(
+                "bcv:dollar", c.CACHE_TTL_BCV_SECONDS, self.getDollarValueByBCV
+            ),
+        )
+
+    async def get_cached_yadio_currencies(self) -> List[Dict[str, Any]]:
+        """Devuelve tasas de Yadio desde caché TTL o consulta la fuente en MISS."""
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                "yadio:all", c.CACHE_TTL_PARALLEL_SECONDS, self.getCurrenciesByYadio
+            ),
+        )
+
+    async def get_cached_yadio_dollar(self) -> Dict[str, Any]:
+        """Devuelve dólar de Yadio desde caché TTL o consulta la fuente en MISS."""
+        return cast(
+            Dict[str, Any],
+            await self.cache.get_or_fetch(
+                "yadio:dollar", c.CACHE_TTL_PARALLEL_SECONDS, self.getDollarByYadio
+            ),
+        )
+
+    async def get_cached_binance_currencies(
+        self, averaged: bool = False
+    ) -> List[Dict[str, Any]]:
+        """Devuelve tasas de Binance P2P desde caché TTL."""
+        key = "binance:averaged" if averaged else "binance:all"
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                key,
+                c.CACHE_TTL_CRYPTO_SECONDS,
+                lambda: self._fetch_p2p_serialized(
+                    self.get_raw_binance_currencies, c.BINANCE_NAME, averaged
+                ),
+            ),
+        )
+
+    async def get_cached_bybit_currencies(
+        self, averaged: bool = False
+    ) -> List[Dict[str, Any]]:
+        """Devuelve tasas de Bybit P2P desde caché TTL."""
+        key = "bybit:averaged" if averaged else "bybit:all"
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                key,
+                c.CACHE_TTL_CRYPTO_SECONDS,
+                lambda: self._fetch_p2p_serialized(
+                    self.get_raw_bybit_currencies, c.BYBIT_NAME, averaged
+                ),
+            ),
+        )
+
+    async def get_cached_okx_currencies(
+        self, averaged: bool = False
+    ) -> List[Dict[str, Any]]:
+        """Devuelve tasas de OKX P2P desde caché TTL."""
+        key = "okx:averaged" if averaged else "okx:all"
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                key,
+                c.CACHE_TTL_CRYPTO_SECONDS,
+                lambda: self._fetch_p2p_serialized(
+                    self.get_raw_okx_currencies, c.OKX_NAME, averaged
+                ),
+            ),
+        )
+
+    async def get_cached_bitget_currencies(
+        self, averaged: bool = False
+    ) -> List[Dict[str, Any]]:
+        """Devuelve tasas de Bitget P2P desde caché TTL."""
+        key = "bitget:averaged" if averaged else "bitget:all"
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                key,
+                c.CACHE_TTL_CRYPTO_SECONDS,
+                lambda: self._fetch_p2p_serialized(
+                    self.get_raw_bitget_currencies, c.BITGET_NAME, averaged
+                ),
+            ),
+        )
+
+    async def get_cached_dolarapi_currencies(self) -> List[Dict[str, Any]]:
+        """Devuelve tasas de DolarAPI desde caché TTL."""
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                "dolarapi:all",
+                c.CACHE_TTL_AGGREGATOR_SECONDS,
+                self.getCurrenciesByDolarApi,
+            ),
+        )
+
+    async def get_cached_airtm_currencies(
+        self, averaged: bool = False
+    ) -> List[Dict[str, Any]]:
+        """Devuelve tasas de Airtm desde caché TTL."""
+        if averaged:
+            return cast(
+                List[Dict[str, Any]],
+                await self.cache.get_or_fetch(
+                    "airtm:averaged",
+                    c.CACHE_TTL_PARALLEL_SECONDS,
+                    lambda: self._fetch_p2p_serialized(
+                        self.get_raw_airtm_currencies, c.AIRTM_NAME, True
+                    ),
+                ),
+            )
+        return cast(
+            List[Dict[str, Any]],
+            await self.cache.get_or_fetch(
+                "airtm:all",
+                c.CACHE_TTL_PARALLEL_SECONDS,
+                self.getCurrenciesByAirtm,
+            ),
+        )
+
+    async def get_cached_exchange_monitor_currencies(self) -> SerializedDatedRates:
+        """Devuelve tasas de Exchange Monitor desde caché TTL."""
+        return cast(
+            SerializedDatedRates,
+            await self.cache.get_or_fetch(
+                "exchange_monitor:all",
+                c.CACHE_TTL_AGGREGATOR_SECONDS,
+                self.getCurrenciesByExchangeMonitor,
+            ),
+        )
+
+    async def get_cached_all_currencies(
+        self, averaged: bool = False
+    ) -> Dict[str, Any]:
+        """Devuelve en paralelo las tasas cacheadas de las fuentes principales."""
+        bcv_res, yadio_res, bybit_data, em_res, binance_data = await asyncio.gather(
+            self.get_cached_bcv_currencies(),
+            self.get_cached_yadio_currencies(),
+            self.get_cached_bybit_currencies(averaged=averaged),
+            self.get_cached_exchange_monitor_currencies(),
+            self.get_cached_binance_currencies(averaged=averaged),
+        )
+        return {
+            "bcv": bcv_res["currencies"],
+            "yadio": yadio_res,
+            "binance": binance_data,
+            "bybit": bybit_data,
+            "exchange_monitor": em_res["currencies"],
+        }
 
     def _parse_bcv_dollar_html(self, content: bytes) -> Currency:
         """Parsea el bloque USD del HTML del BCV (síncrono; se invoca vía to_thread)."""
@@ -856,6 +1042,9 @@ class DollarService:
             }
         else:
             save_result = await self.save_currencies_to_db_async(all_currencies)
+
+        for market_name in succeeded_markets:
+            self.invalidate_market_cache(market_name)
 
         updated_count = save_result.get("updated_count", save_result.get("updated_currencies", 0))
         if failed_markets:

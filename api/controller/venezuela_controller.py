@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-import asyncio
 from typing import List
 from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, AllCurrenciesResponseData, UpdateCurrenciesResponseData, ErrorResponse
 from api.models.market_request import MarketSelection, DB_MODES
@@ -7,7 +6,7 @@ from api.models.market_request import MarketSelection, DB_MODES
 from api.core.alerts import AlertEvent, dispatch_alert
 from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
-from api.core.cache.ttl_cache import live_rate_cache
+from api.core.dependencies import get_dollar_service
 from api.core.response.response_wrapper import api_response
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
@@ -18,44 +17,11 @@ from api.utils.constants.constants import Constants as c
 # bajo la misma versión. Resultado final: `/api/v1/venezuela/...`.
 router = APIRouter(prefix="/venezuela")
 
-dollar_service = DollarService() # Crea una instancia de DollarService
+dollar_service = DollarService() # Singleton de compatibilidad enlazado en app.state
 
 # ============================================================================================
 #  >> Obtener informacion de dolares inmediata de distintos mercados
 # --------------------------------------------------------------------------------------------
-
-async def _fetch_binance_serialized(averaged: bool = False):
-    currencies = await dollar_service.get_raw_binance_currencies()
-    if averaged:
-        currencies = dollar_service.average_by_asset(currencies, c.BINANCE_NAME)
-    return [dollar_service.serialize_with_image(cur) for cur in currencies]
-
-
-async def _fetch_bybit_serialized(averaged: bool = False):
-    currencies = await dollar_service.get_raw_bybit_currencies()
-    if averaged:
-        currencies = dollar_service.average_by_asset(currencies, c.BYBIT_NAME)
-    return [dollar_service.serialize_with_image(cur) for cur in currencies]
-
-
-async def _fetch_okx_serialized(averaged: bool = False):
-    currencies = await dollar_service.get_raw_okx_currencies()
-    if averaged:
-        currencies = dollar_service.average_by_asset(currencies, c.OKX_NAME)
-    return [dollar_service.serialize_with_image(cur) for cur in currencies]
-
-
-async def _fetch_bitget_serialized(averaged: bool = False):
-    currencies = await dollar_service.get_raw_bitget_currencies()
-    if averaged:
-        currencies = dollar_service.average_by_asset(currencies, c.BITGET_NAME)
-    return [dollar_service.serialize_with_image(cur) for cur in currencies]
-
-
-async def _fetch_airtm_averaged_serialized():
-    currencies = await dollar_service.get_raw_airtm_currencies()
-    averaged = dollar_service.average_by_asset(currencies, c.AIRTM_NAME)
-    return [dollar_service.serialize_with_image(cur) for cur in averaged]
 
 
 @router.get(
@@ -73,42 +39,16 @@ async def _fetch_airtm_averaged_serialized():
         500: {"model": ErrorResponse, "description": "Error al consultar las fuentes externas"}
     }
 )
-async def get_all_currencies(averaged: bool = Query(False)):
+async def get_all_currencies(
+    averaged: bool = Query(False),
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve en vivo las tasas de todas las fuentes, consultadas en paralelo.
 
     Con ``averaged=True`` promedia compra/venta de Binance y Bybit por activo.
     Usa la caché TTL en memoria por fuente para evitar I/O redundante.
     """
-    binance_key = "binance:averaged" if averaged else "binance:all"
-    bybit_key = "bybit:averaged" if averaged else "bybit:all"
-
-    bcv_res, yadio_res, bybit_data, em_res, binance_data = await asyncio.gather(
-        live_rate_cache.get_or_fetch(
-            "bcv:all", c.CACHE_TTL_BCV_SECONDS, dollar_service.getCurrenciesByBCV
-        ),
-        live_rate_cache.get_or_fetch(
-            "yadio:all", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getCurrenciesByYadio
-        ),
-        live_rate_cache.get_or_fetch(
-            bybit_key, c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bybit_serialized(averaged)
-        ),
-        live_rate_cache.get_or_fetch(
-            "exchange_monitor:all",
-            c.CACHE_TTL_AGGREGATOR_SECONDS,
-            dollar_service.getCurrenciesByExchangeMonitor,
-        ),
-        live_rate_cache.get_or_fetch(
-            binance_key, c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_binance_serialized(averaged)
-        ),
-    )
-
-    return api_response({
-        "bcv": bcv_res['currencies'],
-        "yadio": yadio_res,
-        "binance": binance_data,
-        "bybit": bybit_data,
-        "exchange_monitor": em_res['currencies']
-    })
+    return api_response(await service.get_cached_all_currencies(averaged=averaged))
 
 @router.get(
     "/bcv",
@@ -125,11 +65,11 @@ async def get_all_currencies(averaged: bool = Query(False)):
         500: {"model": ErrorResponse, "description": "Error al realizar scraping del portal del BCV"}
     }
 )
-async def get_bcv_currencies():
+async def get_bcv_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve en vivo todas las tasas oficiales del BCV con su fecha de vigencia."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "bcv:all", c.CACHE_TTL_BCV_SECONDS, dollar_service.getCurrenciesByBCV
-    )
+    exchange_rate = await service.get_cached_bcv_currencies()
     return api_response(exchange_rate)
     
 @router.get(
@@ -147,15 +87,16 @@ async def get_bcv_currencies():
         500: {"model": ErrorResponse, "description": "Error al recuperar datos de la BD o del portal"}
     }
 )
-async def get_bcv_with_memory(update: bool = Query(False)):
+async def get_bcv_with_memory(
+    update: bool = Query(False),
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve las tasas del BCV desde la BD, o en vivo si ``update=True``."""
     if update:
-        data = await live_rate_cache.get_or_fetch(
-            "bcv:all", c.CACHE_TTL_BCV_SECONDS, dollar_service.getCurrenciesByBCV
-        )
+        data = await service.get_cached_bcv_currencies()
         return api_response(data)
     else:
-        return api_response(await dollar_service.get_stored_bcv_data())
+        return api_response(await service.get_stored_bcv_data())
 
 @router.get(
     "/bcv/dollar",
@@ -172,11 +113,11 @@ async def get_bcv_with_memory(update: bool = Query(False)):
         500: {"model": ErrorResponse, "description": "Error al obtener el valor del dólar"}
     }
 )
-async def get_bcv_dollar():
+async def get_bcv_dollar(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve únicamente la tasa oficial del dólar (USD) del BCV."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "bcv:dollar", c.CACHE_TTL_BCV_SECONDS, dollar_service.getDollarValueByBCV
-    )
+    exchange_rate = await service.get_cached_bcv_dollar()
     return api_response(exchange_rate)
 
 @router.get(
@@ -194,11 +135,11 @@ async def get_bcv_dollar():
         500: {"model": ErrorResponse, "description": "Error al conectar con la API de Yadio.io"}
     }
 )
-async def get_yadio_currencies():
+async def get_yadio_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve las tasas de Yadio.io (dólar y euro paralelos, y bitcoin)."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "yadio:all", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getCurrenciesByYadio
-    )
+    exchange_rate = await service.get_cached_yadio_currencies()
     return api_response(exchange_rate)
     
 @router.get(
@@ -216,11 +157,11 @@ async def get_yadio_currencies():
         500: {"model": ErrorResponse, "description": "Error al consultar el dólar en Yadio.io"}
     }
 )
-async def get_yadio_dollar():
+async def get_yadio_dollar(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve únicamente la tasa del dólar paralelo (USD/VES) de Yadio.io."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "yadio:dollar", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getDollarByYadio
-    )
+    exchange_rate = await service.get_cached_yadio_dollar()
     return api_response(exchange_rate)
 
 @router.get(
@@ -238,11 +179,11 @@ async def get_yadio_dollar():
         500: {"model": ErrorResponse, "description": "Error al consultar la API de Binance P2P"}
     }
 )
-async def get_binance_currencies():
+async def get_binance_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve las 4 tasas de Binance P2P (compra/venta de USDT y USDC)."""
-    data = await live_rate_cache.get_or_fetch(
-        "binance:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_binance_serialized(False)
-    )
+    data = await service.get_cached_binance_currencies(averaged=False)
     return api_response(data)
 
 @router.get(
@@ -260,11 +201,11 @@ async def get_binance_currencies():
         500: {"model": ErrorResponse, "description": "Error al calcular promedios de Binance"}
     }
 )
-async def get_binance_averaged():
+async def get_binance_averaged(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve el promedio compra/venta de USDT y USDC en Binance P2P."""
-    data = await live_rate_cache.get_or_fetch(
-        "binance:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_binance_serialized(True)
-    )
+    data = await service.get_cached_binance_currencies(averaged=True)
     return api_response(data)
 
 @router.get(
@@ -282,11 +223,11 @@ async def get_binance_averaged():
         500: {"model": ErrorResponse, "description": "Error al consultar la API de Bybit P2P"}
     }
 )
-async def get_bybit_currencies():
+async def get_bybit_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve las tasas de Bybit P2P (USDT/USDC), omitiendo pares sin ofertas."""
-    data = await live_rate_cache.get_or_fetch(
-        "bybit:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bybit_serialized(False)
-    )
+    data = await service.get_cached_bybit_currencies(averaged=False)
     return api_response(data)
 
 @router.get(
@@ -304,11 +245,11 @@ async def get_bybit_currencies():
         500: {"model": ErrorResponse, "description": "Error al calcular promedios de Bybit"}
     }
 )
-async def get_bybit_averaged():
+async def get_bybit_averaged(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve el promedio compra/venta de USDT y USDC en Bybit P2P."""
-    data = await live_rate_cache.get_or_fetch(
-        "bybit:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bybit_serialized(True)
-    )
+    data = await service.get_cached_bybit_currencies(averaged=True)
     return api_response(data)
 
 @router.get(
@@ -326,11 +267,11 @@ async def get_bybit_averaged():
         500: {"model": ErrorResponse, "description": "Error al consultar la API de OKX P2P"}
     }
 )
-async def get_okx_currencies():
+async def get_okx_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve en vivo las tasas de compra/venta de USDT y USDC en OKX P2P."""
-    data = await live_rate_cache.get_or_fetch(
-        "okx:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_okx_serialized(False)
-    )
+    data = await service.get_cached_okx_currencies(averaged=False)
     return api_response(data)
 
 @router.get(
@@ -348,11 +289,11 @@ async def get_okx_currencies():
         500: {"model": ErrorResponse, "description": "Error al calcular promedios de OKX"}
     }
 )
-async def get_okx_averaged():
+async def get_okx_averaged(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve el promedio compra/venta de USDT y USDC en OKX P2P."""
-    data = await live_rate_cache.get_or_fetch(
-        "okx:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_okx_serialized(True)
-    )
+    data = await service.get_cached_okx_currencies(averaged=True)
     return api_response(data)
 
 @router.get(
@@ -370,11 +311,11 @@ async def get_okx_averaged():
         500: {"model": ErrorResponse, "description": "Error al consultar la API de Bitget P2P"}
     }
 )
-async def get_bitget_currencies():
+async def get_bitget_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve en vivo las tasas de compra/venta de USDT y USDC en Bitget P2P."""
-    data = await live_rate_cache.get_or_fetch(
-        "bitget:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bitget_serialized(False)
-    )
+    data = await service.get_cached_bitget_currencies(averaged=False)
     return api_response(data)
 
 @router.get(
@@ -392,11 +333,11 @@ async def get_bitget_currencies():
         500: {"model": ErrorResponse, "description": "Error al calcular promedios de Bitget"}
     }
 )
-async def get_bitget_averaged():
+async def get_bitget_averaged(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve el promedio compra/venta de USDT y USDC en Bitget P2P."""
-    data = await live_rate_cache.get_or_fetch(
-        "bitget:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bitget_serialized(True)
-    )
+    data = await service.get_cached_bitget_currencies(averaged=True)
     return api_response(data)
 
 @router.get(
@@ -414,11 +355,11 @@ async def get_bitget_averaged():
         500: {"model": ErrorResponse, "description": "Error al consultar la API de DolarAPI"}
     }
 )
-async def get_dolarapi_currencies():
+async def get_dolarapi_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve el dólar oficial y paralelo (USD/VES) que reporta DolarAPI."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "dolarapi:all", c.CACHE_TTL_AGGREGATOR_SECONDS, dollar_service.getCurrenciesByDolarApi
-    )
+    exchange_rate = await service.get_cached_dolarapi_currencies()
     return api_response(exchange_rate)
 
 @router.get(
@@ -436,11 +377,11 @@ async def get_dolarapi_currencies():
         500: {"model": ErrorResponse, "description": "Error al consultar las tasas de Airtm"}
     }
 )
-async def get_airtm_currencies():
+async def get_airtm_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve las tasas de compra y venta del dólar (USD/VES) de Airtm."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "airtm:all", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getCurrenciesByAirtm
-    )
+    exchange_rate = await service.get_cached_airtm_currencies(averaged=False)
     return api_response(exchange_rate)
 
 @router.get(
@@ -458,11 +399,11 @@ async def get_airtm_currencies():
         500: {"model": ErrorResponse, "description": "Error al calcular el promedio de Airtm"}
     }
 )
-async def get_airtm_averaged():
+async def get_airtm_averaged(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve el promedio compra/venta del dólar (USD/VES) en Airtm."""
-    data = await live_rate_cache.get_or_fetch(
-        "airtm:averaged", c.CACHE_TTL_PARALLEL_SECONDS, _fetch_airtm_averaged_serialized
-    )
+    data = await service.get_cached_airtm_currencies(averaged=True)
     return api_response(data)
 
 @router.get(
@@ -480,13 +421,11 @@ async def get_airtm_averaged():
         500: {"model": ErrorResponse, "description": "Error al realizar scraping de Exchange Monitor"}
     }
 )
-async def get_exchange_monitor_currencies():
+async def get_exchange_monitor_currencies(
+    service: DollarService = Depends(get_dollar_service),
+):
     """Devuelve en vivo lo que reporta Exchange Monitor (valor propio, promedio y mercados)."""
-    exchange_rate = await live_rate_cache.get_or_fetch(
-        "exchange_monitor:all",
-        c.CACHE_TTL_AGGREGATOR_SECONDS,
-        dollar_service.getCurrenciesByExchangeMonitor,
-    )
+    exchange_rate = await service.get_cached_exchange_monitor_currencies()
     return api_response(exchange_rate)
 
 # ============================================================================================
@@ -513,7 +452,11 @@ async def get_exchange_monitor_currencies():
         500: {"model": ErrorResponse, "description": "Error durante el proceso de actualización y guardado"}
     }
 )
-async def update_currencies(selection: MarketSelection, response: Response):
+async def update_currencies(
+    selection: MarketSelection,
+    response: Response,
+    service: DollarService = Depends(get_dollar_service),
+):
     """Persiste las tasas frescas de las fuentes según el Body por mercado.
 
     Los modos de BD (`bd-*`) no tienen sentido al persistir datos en vivo: si el
@@ -527,9 +470,9 @@ async def update_currencies(selection: MarketSelection, response: Response):
             detail=("Los modos 'bd-*' no son válidos en update-currencies (persiste datos en vivo). "
                     "Mercados afectados: " + ", ".join(db_markets) + "."),
         )
-    result = await dollar_service.update_from_selection(selection)
+    result = await service.update_from_selection(selection)
     for market in result.get("succeeded_markets", []):
-        live_rate_cache.invalidate_prefix(f"{market}:")
+        service.invalidate_market_cache(market)
     if result.get("failed_markets"):
         failed = result["failed_markets"]
         failed_names = sorted(
@@ -570,11 +513,14 @@ async def update_currencies(selection: MarketSelection, response: Response):
         500: {"model": ErrorResponse, "description": "Error al recuperar los datos"}
     }
 )
-async def get_saved_currencies(selection: MarketSelection):
+async def get_saved_currencies(
+    selection: MarketSelection,
+    service: DollarService = Depends(get_dollar_service),
+):
     """Retorna las tasas pedidas por mercado (BD y/o en vivo) según el Body.
 
     La orquestación (lectura de BD acotada por SQL, fetch en vivo con ROC y
     concatenación) vive en el servicio (`read_from_selection`).
     """
-    results = await dollar_service.read_from_selection(selection)
+    results = await service.read_from_selection(selection)
     return api_response(results)

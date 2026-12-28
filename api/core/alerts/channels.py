@@ -36,7 +36,12 @@ class ResendEmailAlertChannel(AlertChannel):
 
     def __init__(self, client: Optional[httpx.AsyncClient] = None, timeout: float = 5.0):
         self._client = client
+        self._shared_client: Optional[httpx.AsyncClient] = None
         self._timeout = timeout
+
+    def set_shared_client(self, client: Optional[httpx.AsyncClient]) -> None:
+        """Registra o limpia el ``httpx.AsyncClient`` compartido a nivel de app."""
+        self._shared_client = client
 
     def _build_html_body(self, event: AlertEvent) -> str:
         timestamp = event.timestamp or Helper().getZoneTime().isoformat()
@@ -84,6 +89,15 @@ class ResendEmailAlertChannel(AlertChannel):
                 response = await self._client.post(
                     self.RESEND_API_URL, json=payload, headers=headers
                 )
+            elif self._shared_client is not None and not getattr(
+                self._shared_client, "is_closed", False
+            ):
+                response = await self._shared_client.post(
+                    self.RESEND_API_URL,
+                    json=payload,
+                    headers=headers,
+                    timeout=self._timeout,
+                )
             else:
                 async with httpx.AsyncClient(timeout=self._timeout) as client:
                     response = await client.post(
@@ -118,6 +132,10 @@ class TelegramAlertChannel(AlertChannel):
 
     def __init__(self, client: Optional[TelegramBotClient] = None):
         self._client = client if client is not None else TelegramBotClient()
+
+    def set_shared_client(self, client: Optional[httpx.AsyncClient]) -> None:
+        """Inyecta el ``httpx.AsyncClient`` compartido en el cliente Telegram subyacente."""
+        self._client.set_shared_client(client)
 
     def _format_message(self, event: AlertEvent) -> str:
         """Formatea la alerta en HTML válido y acotado para Telegram."""

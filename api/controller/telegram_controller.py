@@ -6,6 +6,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
+from api.controller.venezuela_controller import dollar_service
+from api.core.dependencies import (
+    get_telegram_client,
+    get_telegram_command_handler,
+)
 from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import api_response
 from api.core.telegram import TelegramBotClient, TelegramCommandHandler
@@ -16,7 +21,7 @@ logger = get_logger("telegram")
 
 router = APIRouter(prefix="/telegram", tags=["Telegram"])
 telegram_client = TelegramBotClient()
-command_handler = TelegramCommandHandler()
+command_handler = TelegramCommandHandler(dollar_service=dollar_service)
 
 
 async def verify_telegram_webhook_secret(request: Request) -> None:
@@ -46,7 +51,11 @@ async def verify_telegram_webhook_secret(request: Request) -> None:
         401: {"model": ErrorResponse, "description": "Secret token de webhook inválido o ausente"},
     },
 )
-async def telegram_webhook(request: Request):
+async def telegram_webhook(
+    request: Request,
+    tg_client: TelegramBotClient = Depends(get_telegram_client),
+    handler: TelegramCommandHandler = Depends(get_telegram_command_handler),
+):
     """Procesa updates entrantes de Telegram (mensajes y ``callback_query``)."""
     try:
         payload = await request.json()
@@ -66,9 +75,9 @@ async def telegram_webhook(request: Request):
         message_id = cb_message.get("message_id") if isinstance(cb_message, dict) else None
 
         if chat_id is not None and isinstance(data, str) and data.strip():
-            action, bot_reply = await command_handler.handle_callback(data)
+            action, bot_reply = await handler.handle_callback(data)
             if isinstance(message_id, int):
-                await telegram_client.edit_message_text(
+                await tg_client.edit_message_text(
                     chat_id,
                     message_id,
                     bot_reply.text,
@@ -76,20 +85,20 @@ async def telegram_webhook(request: Request):
                     reply_markup=bot_reply.reply_markup,
                 )
             else:
-                await telegram_client.send_message(
+                await tg_client.send_message(
                     chat_id,
                     bot_reply.text,
                     parse_mode="HTML",
                     reply_markup=bot_reply.reply_markup,
                 )
             if callback_id:
-                await telegram_client.answer_callback_query(
+                await tg_client.answer_callback_query(
                     str(callback_id), text=bot_reply.callback_toast
                 )
             return api_response({"handled": True, "command": action})
 
         if callback_id:
-            await telegram_client.answer_callback_query(str(callback_id))
+            await tg_client.answer_callback_query(str(callback_id))
         return api_response({"handled": False, "command": None})
 
     handled = False
@@ -100,8 +109,8 @@ async def telegram_webhook(request: Request):
         chat_id = chat.get("id") if isinstance(chat, dict) else None
         text = message.get("text")
         if chat_id is not None and isinstance(text, str) and text.strip():
-            command, bot_reply = await command_handler.handle_message(text)
-            await telegram_client.send_message(
+            command, bot_reply = await handler.handle_message(text)
+            await tg_client.send_message(
                 chat_id,
                 bot_reply.text,
                 parse_mode="HTML",

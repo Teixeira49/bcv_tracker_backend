@@ -4,6 +4,8 @@ import asyncio
 import time
 from typing import Callable, Dict, Optional, Sequence, Tuple
 
+import httpx
+
 from api.core.alerts.channels import (
     AlertChannel,
     ResendEmailAlertChannel,
@@ -35,6 +37,13 @@ class AlertDispatcher:
     def reset_cooldowns(self) -> None:
         """Limpia la memoria de envíos recientes (útil en tests)."""
         self._last_sent.clear()
+
+    def set_shared_client(self, client: Optional[httpx.AsyncClient]) -> None:
+        """Propaga el ``httpx.AsyncClient`` compartido a los canales que lo soporten."""
+        for channel in self._channels:
+            setter = getattr(channel, "set_shared_client", None)
+            if callable(setter):
+                setter(client)
 
     async def notify(self, event: AlertEvent) -> Dict[str, bool]:
         """Despacha ``event`` a todos los canales habilitados sin propagar excepciones."""
