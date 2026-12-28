@@ -5,7 +5,9 @@ from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, Al
 from api.models.market_request import MarketSelection, DB_MODES
 
 from api.core.alerts import AlertEvent, dispatch_alert
+from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
+from api.core.cache.ttl_cache import live_rate_cache
 from api.core.response.response_wrapper import api_response
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
@@ -14,7 +16,7 @@ from api.utils.constants.constants import Constants as c
 # (ver Constants.API_V1_STR). Aquí solo declaramos el segmento de dominio por
 # país (`/venezuela`), pensado para escalar a otros países (ej. `/argentina`)
 # bajo la misma versión. Resultado final: `/api/v1/venezuela/...`.
-router = APIRouter(prefix="/venezuela", tags=["Venezuela"])
+router = APIRouter(prefix="/venezuela")
 
 dollar_service = DollarService() # Crea una instancia de DollarService
 
@@ -22,8 +24,43 @@ dollar_service = DollarService() # Crea una instancia de DollarService
 #  >> Obtener informacion de dolares inmediata de distintos mercados
 # --------------------------------------------------------------------------------------------
 
+async def _fetch_binance_serialized(averaged: bool = False):
+    currencies = await dollar_service.get_raw_binance_currencies()
+    if averaged:
+        currencies = dollar_service.average_by_asset(currencies, c.BINANCE_NAME)
+    return [dollar_service.serialize_with_image(cur) for cur in currencies]
+
+
+async def _fetch_bybit_serialized(averaged: bool = False):
+    currencies = await dollar_service.get_raw_bybit_currencies()
+    if averaged:
+        currencies = dollar_service.average_by_asset(currencies, c.BYBIT_NAME)
+    return [dollar_service.serialize_with_image(cur) for cur in currencies]
+
+
+async def _fetch_okx_serialized(averaged: bool = False):
+    currencies = await dollar_service.get_raw_okx_currencies()
+    if averaged:
+        currencies = dollar_service.average_by_asset(currencies, c.OKX_NAME)
+    return [dollar_service.serialize_with_image(cur) for cur in currencies]
+
+
+async def _fetch_bitget_serialized(averaged: bool = False):
+    currencies = await dollar_service.get_raw_bitget_currencies()
+    if averaged:
+        currencies = dollar_service.average_by_asset(currencies, c.BITGET_NAME)
+    return [dollar_service.serialize_with_image(cur) for cur in currencies]
+
+
+async def _fetch_airtm_averaged_serialized():
+    currencies = await dollar_service.get_raw_airtm_currencies()
+    averaged = dollar_service.average_by_asset(currencies, c.AIRTM_NAME)
+    return [dollar_service.serialize_with_image(cur) for cur in averaged]
+
+
 @router.get(
     '',
+    tags=["Venezuela | Multi-Fuente"],
     summary="Obtiene todas las tasas de cambio de múltiples fuentes en tiempo real",
     description="Realiza peticiones concurrentes a las fuentes del Banco Central de Venezuela (BCV), Yadio.io, Binance P2P, Bybit P2P y Exchange Monitor para retornar las tasas de cambio vigentes para diversas monedas (USD, EUR, USDT, USDC). Permite promediar los valores de Binance y Bybit mediante el parámetro `averaged`.",
     response_model=BaseResponse[AllCurrenciesResponseData],
@@ -40,39 +77,30 @@ async def get_all_currencies(averaged: bool = Query(False)):
     """Devuelve en vivo las tasas de todas las fuentes, consultadas en paralelo.
 
     Con ``averaged=True`` promedia compra/venta de Binance y Bybit por activo.
+    Usa la caché TTL en memoria por fuente para evitar I/O redundante.
     """
-    # Iniciamos las tareas de BCV, Yadio, Bybit y Exchange Monitor
-    bcv_task = dollar_service.getCurrenciesByBCV()
-    yadio_task = dollar_service.getCurrenciesByYadio()
-    # Bybit gestiona su propia degradación (omite pares sin ofertas); solo lanza
-    # 502 si TODOS sus pares vienen vacíos, igual que Binance ante fallo total.
-    bybit_task = dollar_service.get_raw_bybit_currencies()
-    # Exchange Monitor abre su propio cliente HTTP (flujo CSRF + JSON); en vivo
-    # devuelve todos los mercados que reporta (valor propio + promedio + resto).
-    exchange_monitor_task = dollar_service.getCurrenciesByExchangeMonitor()
-    # El bloque de las 4 tareas de Binance vive en un único método del service
-    # (``get_raw_binance_currencies``), que abre su propio cliente HTTP.
-    binance_task = dollar_service.get_raw_binance_currencies()
+    binance_key = "binance:averaged" if averaged else "binance:all"
+    bybit_key = "bybit:averaged" if averaged else "bybit:all"
 
-    # Ejecutamos TODO en paralelo (5 fuentes concurrentes)
-    bcv_res, yadio_res, bybit_raw, em_res, binance_raw = await asyncio.gather(
-        bcv_task, yadio_task, bybit_task, exchange_monitor_task, binance_task
+    bcv_res, yadio_res, bybit_data, em_res, binance_data = await asyncio.gather(
+        live_rate_cache.get_or_fetch(
+            "bcv:all", c.CACHE_TTL_BCV_SECONDS, dollar_service.getCurrenciesByBCV
+        ),
+        live_rate_cache.get_or_fetch(
+            "yadio:all", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getCurrenciesByYadio
+        ),
+        live_rate_cache.get_or_fetch(
+            bybit_key, c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bybit_serialized(averaged)
+        ),
+        live_rate_cache.get_or_fetch(
+            "exchange_monitor:all",
+            c.CACHE_TTL_AGGREGATOR_SECONDS,
+            dollar_service.getCurrenciesByExchangeMonitor,
+        ),
+        live_rate_cache.get_or_fetch(
+            binance_key, c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_binance_serialized(averaged)
+        ),
     )
-
-    # Procesamos la lógica de Binance/Bybit según el parámetro. El promedio por
-    # activo (compra+venta)/2 se centraliza en ``average_by_asset``.
-    if averaged:
-        binance_data = [
-            dollar_service.serialize_with_image(cur)
-            for cur in dollar_service.average_by_asset(binance_raw, c.BINANCE_NAME)
-        ]
-        bybit_data = [
-            dollar_service.serialize_with_image(cur)
-            for cur in dollar_service.average_by_asset(bybit_raw, c.BYBIT_NAME)
-        ]
-    else:
-        binance_data = [dollar_service.serialize_with_image(cur) for cur in binance_raw]
-        bybit_data = [dollar_service.serialize_with_image(cur) for cur in bybit_raw]
 
     return api_response({
         "bcv": bcv_res['currencies'],
@@ -84,6 +112,7 @@ async def get_all_currencies(averaged: bool = Query(False)):
 
 @router.get(
     "/bcv",
+    tags=["Venezuela | BCV"],
     summary="Obtiene todas las tasas oficiales publicadas por el Banco Central de Venezuela (BCV)",
     description="Realiza un scraping del portal oficial del BCV para obtener las tasas de cambio vigentes para el Dólar, Euro, Yuan, Lira y Rublo. Incluye la fecha de vigencia reportada por la institución.",
     response_model=BaseResponse[BcvResponseData],
@@ -98,11 +127,14 @@ async def get_all_currencies(averaged: bool = Query(False)):
 )
 async def get_bcv_currencies():
     """Devuelve en vivo todas las tasas oficiales del BCV con su fecha de vigencia."""
-    exchange_rate = await dollar_service.getCurrenciesByBCV()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "bcv:all", c.CACHE_TTL_BCV_SECONDS, dollar_service.getCurrenciesByBCV
+    )
     return api_response(exchange_rate)
     
 @router.get(
     "/bcv/with-memory",
+    tags=["Venezuela | BCV"],
     summary="Obtiene las tasas del BCV con opción de recuperación desde la base de datos",
     description="Permite recuperar las últimas tasas del BCV almacenadas en la base de datos o forzar una actualización en vivo mediante el parámetro `update`. Es útil para reducir el tiempo de respuesta y la carga sobre el portal oficial.",
     response_model=BaseResponse[BcvResponseData],
@@ -118,12 +150,16 @@ async def get_bcv_currencies():
 async def get_bcv_with_memory(update: bool = Query(False)):
     """Devuelve las tasas del BCV desde la BD, o en vivo si ``update=True``."""
     if update:
-        return api_response(await dollar_service.getCurrenciesByBCV())
+        data = await live_rate_cache.get_or_fetch(
+            "bcv:all", c.CACHE_TTL_BCV_SECONDS, dollar_service.getCurrenciesByBCV
+        )
+        return api_response(data)
     else:
         return api_response(await dollar_service.get_stored_bcv_data())
 
 @router.get(
     "/bcv/dollar",
+    tags=["Venezuela | BCV"],
     summary="Obtiene el valor específico del Dólar estadounidense según el BCV",
     description="Filtra y retorna únicamente la tasa de cambio oficial del Dólar (USD) publicada por el Banco Central de Venezuela.",
     response_model=BaseResponse[CurrencySchema],
@@ -138,11 +174,14 @@ async def get_bcv_with_memory(update: bool = Query(False)):
 )
 async def get_bcv_dollar():
     """Devuelve únicamente la tasa oficial del dólar (USD) del BCV."""
-    exchange_rate = await dollar_service.getDollarValueByBCV()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "bcv:dollar", c.CACHE_TTL_BCV_SECONDS, dollar_service.getDollarValueByBCV
+    )
     return api_response(exchange_rate)
 
 @router.get(
     "/yadio",
+    tags=["Venezuela | Yadio"],
     summary="Obtiene las tasas de cambio del mercado paralelo a través de Yadio.io",
     description="Consulta la API de Yadio.io para obtener las tasas de cambio del Dólar paralelo, Euro y Bitcoin en Bolívares (VES).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -157,11 +196,14 @@ async def get_bcv_dollar():
 )
 async def get_yadio_currencies():
     """Devuelve las tasas de Yadio.io (dólar y euro paralelos, y bitcoin)."""
-    exchange_rate = await dollar_service.getCurrenciesByYadio()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "yadio:all", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getCurrenciesByYadio
+    )
     return api_response(exchange_rate)
     
 @router.get(
     "/yadio/dollar",
+    tags=["Venezuela | Yadio"],
     summary="Obtiene el valor específico del Dólar paralelo de Yadio.io",
     description="Consulta y retorna exclusivamente la tasa de cambio del Dólar paralelo (USD/VES) reportada por Yadio.io.",
     response_model=BaseResponse[CurrencySchema],
@@ -176,11 +218,14 @@ async def get_yadio_currencies():
 )
 async def get_yadio_dollar():
     """Devuelve únicamente la tasa del dólar paralelo (USD/VES) de Yadio.io."""
-    exchange_rate = await dollar_service.getDollarByYadio()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "yadio:dollar", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getDollarByYadio
+    )
     return api_response(exchange_rate)
 
 @router.get(
     "/binance",
+    tags=["Venezuela | Binance P2P"],
     summary="Obtiene las tasas de USDT y USDC de Binance P2P (Compra/Venta)",
     description="Consulta el mercado P2P de Binance para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Retorna los 4 valores (Compra USDT, Venta USDT, Compra USDC, Venta USDC).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -195,11 +240,14 @@ async def get_yadio_dollar():
 )
 async def get_binance_currencies():
     """Devuelve las 4 tasas de Binance P2P (compra/venta de USDT y USDC)."""
-    currencies = await dollar_service.get_raw_binance_currencies()
-    return api_response([dollar_service.serialize_with_image(cur) for cur in currencies])
+    data = await live_rate_cache.get_or_fetch(
+        "binance:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_binance_serialized(False)
+    )
+    return api_response(data)
 
 @router.get(
     "/binance/averaged",
+    tags=["Venezuela | Binance P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en Binance P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de Binance, proporcionando una visión equilibrada del mercado cripto-fiat.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -214,12 +262,14 @@ async def get_binance_currencies():
 )
 async def get_binance_averaged():
     """Devuelve el promedio compra/venta de USDT y USDC en Binance P2P."""
-    currencies = await dollar_service.get_raw_binance_currencies()
-    averaged = dollar_service.average_by_asset(currencies, c.BINANCE_NAME)
-    return api_response([dollar_service.serialize_with_image(cur) for cur in averaged])
+    data = await live_rate_cache.get_or_fetch(
+        "binance:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_binance_serialized(True)
+    )
+    return api_response(data)
 
 @router.get(
     "/bybit",
+    tags=["Venezuela | Bybit P2P"],
     summary="Obtiene las tasas de USDT y USDC de Bybit P2P (Compra/Venta)",
     description="Consulta el mercado P2P de Bybit para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Devuelve los pares con ofertas disponibles: si un par no tiene liquidez en ese momento (p. ej. USDC compra), se omite en vez de romper la respuesta; solo si ninguno tiene ofertas se responde 502.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -234,11 +284,14 @@ async def get_binance_averaged():
 )
 async def get_bybit_currencies():
     """Devuelve las tasas de Bybit P2P (USDT/USDC), omitiendo pares sin ofertas."""
-    currencies = await dollar_service.get_raw_bybit_currencies()
-    return api_response([dollar_service.serialize_with_image(cur) for cur in currencies])
+    data = await live_rate_cache.get_or_fetch(
+        "bybit:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bybit_serialized(False)
+    )
+    return api_response(data)
 
 @router.get(
     "/bybit/averaged",
+    tags=["Venezuela | Bybit P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en Bybit P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de Bybit. Si un token solo tiene ofertas de un lado (compra o venta), usa el lado disponible; los tokens sin ofertas se omiten.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -253,12 +306,14 @@ async def get_bybit_currencies():
 )
 async def get_bybit_averaged():
     """Devuelve el promedio compra/venta de USDT y USDC en Bybit P2P."""
-    currencies = await dollar_service.get_raw_bybit_currencies()
-    averaged = dollar_service.average_by_asset(currencies, c.BYBIT_NAME)
-    return api_response([dollar_service.serialize_with_image(cur) for cur in averaged])
+    data = await live_rate_cache.get_or_fetch(
+        "bybit:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bybit_serialized(True)
+    )
+    return api_response(data)
 
 @router.get(
     "/okx",
+    tags=["Venezuela | OKX P2P"],
     summary="Obtiene las tasas de USDT y USDC de OKX P2P (Compra/Venta)",
     description="Consulta el mercado P2P de OKX para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Devuelve los pares con ofertas disponibles: si un par no tiene liquidez en ese momento (p. ej. USDC compra), se omite en vez de romper la respuesta; solo si ninguno tiene ofertas se responde 502.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -273,11 +328,14 @@ async def get_bybit_averaged():
 )
 async def get_okx_currencies():
     """Devuelve en vivo las tasas de compra/venta de USDT y USDC en OKX P2P."""
-    currencies = await dollar_service.get_raw_okx_currencies()
-    return api_response([dollar_service.serialize_with_image(cur) for cur in currencies])
+    data = await live_rate_cache.get_or_fetch(
+        "okx:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_okx_serialized(False)
+    )
+    return api_response(data)
 
 @router.get(
     "/okx/averaged",
+    tags=["Venezuela | OKX P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en OKX P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de OKX. Si un token solo tiene ofertas de un lado (compra o venta), usa el lado disponible; los tokens sin ofertas se omiten.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -292,12 +350,14 @@ async def get_okx_currencies():
 )
 async def get_okx_averaged():
     """Devuelve el promedio compra/venta de USDT y USDC en OKX P2P."""
-    currencies = await dollar_service.get_raw_okx_currencies()
-    averaged = dollar_service.average_by_asset(currencies, c.OKX_NAME)
-    return api_response([dollar_service.serialize_with_image(cur) for cur in averaged])
+    data = await live_rate_cache.get_or_fetch(
+        "okx:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_okx_serialized(True)
+    )
+    return api_response(data)
 
 @router.get(
     "/bitget",
+    tags=["Venezuela | Bitget P2P"],
     summary="Obtiene las tasas de USDT y USDC de Bitget P2P (Compra/Venta)",
     description="Consulta el mercado P2P de Bitget para obtener las tasas de compra y venta de USDT y USDC en Bolívares (VES). Devuelve los pares con ofertas disponibles: si un par no tiene liquidez en ese momento (p. ej. USDC compra), se omite en vez de romper la respuesta; solo si ninguno tiene ofertas se responde 502.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -312,11 +372,14 @@ async def get_okx_averaged():
 )
 async def get_bitget_currencies():
     """Devuelve en vivo las tasas de compra/venta de USDT y USDC en Bitget P2P."""
-    currencies = await dollar_service.get_raw_bitget_currencies()
-    return api_response([dollar_service.serialize_with_image(cur) for cur in currencies])
+    data = await live_rate_cache.get_or_fetch(
+        "bitget:all", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bitget_serialized(False)
+    )
+    return api_response(data)
 
 @router.get(
     "/bitget/averaged",
+    tags=["Venezuela | Bitget P2P"],
     summary="Obtiene el promedio de compra y venta para USDT y USDC en Bitget P2P",
     description="Calcula el precio promedio entre las órdenes de compra y venta para USDT y USDC en el mercado P2P de Bitget. Si un token solo tiene ofertas de un lado (compra o venta), usa el lado disponible; los tokens sin ofertas se omiten.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -331,12 +394,14 @@ async def get_bitget_currencies():
 )
 async def get_bitget_averaged():
     """Devuelve el promedio compra/venta de USDT y USDC en Bitget P2P."""
-    currencies = await dollar_service.get_raw_bitget_currencies()
-    averaged = dollar_service.average_by_asset(currencies, c.BITGET_NAME)
-    return api_response([dollar_service.serialize_with_image(cur) for cur in averaged])
+    data = await live_rate_cache.get_or_fetch(
+        "bitget:averaged", c.CACHE_TTL_CRYPTO_SECONDS, lambda: _fetch_bitget_serialized(True)
+    )
+    return api_response(data)
 
 @router.get(
     "/dolarapi",
+    tags=["Venezuela | DolarAPI"],
     summary="Obtiene el dólar oficial y paralelo (USD/VES) según DolarAPI",
     description="Consulta la API pública de DolarAPI (ve.dolarapi.com) para obtener el valor promedio del dólar oficial y paralelo en Bolívares (VES).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -351,11 +416,14 @@ async def get_bitget_averaged():
 )
 async def get_dolarapi_currencies():
     """Devuelve el dólar oficial y paralelo (USD/VES) que reporta DolarAPI."""
-    exchange_rate = await dollar_service.getCurrenciesByDolarApi()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "dolarapi:all", c.CACHE_TTL_AGGREGATOR_SECONDS, dollar_service.getCurrenciesByDolarApi
+    )
     return api_response(exchange_rate)
 
 @router.get(
     "/airtm",
+    tags=["Venezuela | Airtm"],
     summary="Obtiene las tasas de compra y venta del dólar (USD/VES) según Airtm",
     description="Consulta el JSON público de tasas de Airtm (rates.airtm.io) para obtener el valor de compra (agregar fondos) y venta (retirar) del dólar en Bolívares (VES).",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -370,11 +438,14 @@ async def get_dolarapi_currencies():
 )
 async def get_airtm_currencies():
     """Devuelve las tasas de compra y venta del dólar (USD/VES) de Airtm."""
-    exchange_rate = await dollar_service.getCurrenciesByAirtm()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "airtm:all", c.CACHE_TTL_PARALLEL_SECONDS, dollar_service.getCurrenciesByAirtm
+    )
     return api_response(exchange_rate)
 
 @router.get(
     "/airtm/averaged",
+    tags=["Venezuela | Airtm"],
     summary="Obtiene el promedio de compra y venta del dólar (USD/VES) según Airtm",
     description="Calcula el precio promedio entre la tasa de compra (agregar fondos) y de venta (retirar) del dólar en Bolívares (VES) que reporta Airtm.",
     response_model=BaseResponse[List[CurrencySchema]],
@@ -389,12 +460,14 @@ async def get_airtm_currencies():
 )
 async def get_airtm_averaged():
     """Devuelve el promedio compra/venta del dólar (USD/VES) en Airtm."""
-    currencies = await dollar_service.get_raw_airtm_currencies()
-    averaged = dollar_service.average_by_asset(currencies, c.AIRTM_NAME)
-    return api_response([dollar_service.serialize_with_image(cur) for cur in averaged])
+    data = await live_rate_cache.get_or_fetch(
+        "airtm:averaged", c.CACHE_TTL_PARALLEL_SECONDS, _fetch_airtm_averaged_serialized
+    )
+    return api_response(data)
 
 @router.get(
     "/exchange-monitor",
+    tags=["Venezuela | Exchange Monitor"],
     summary="Obtiene las tasas que reporta Exchange Monitor (valor propio, promedio y mercados)",
     description="Obtiene por scraping las tasas de Exchange Monitor para Venezuela: su valor propio, el promedio estimado y los distintos mercados que agrega (BCV, Monitor Dólar, etc.), con la fecha de actualización del sitio. Como el sitio renderiza las tasas por JavaScript, se resuelve mediante un flujo híbrido (token CSRF del HTML + endpoint de datos JSON).",
     response_model=BaseResponse[BcvResponseData],
@@ -409,7 +482,11 @@ async def get_airtm_averaged():
 )
 async def get_exchange_monitor_currencies():
     """Devuelve en vivo lo que reporta Exchange Monitor (valor propio, promedio y mercados)."""
-    exchange_rate = await dollar_service.getCurrenciesByExchangeMonitor()
+    exchange_rate = await live_rate_cache.get_or_fetch(
+        "exchange_monitor:all",
+        c.CACHE_TTL_AGGREGATOR_SECONDS,
+        dollar_service.getCurrenciesByExchangeMonitor,
+    )
     return api_response(exchange_rate)
 
 # ============================================================================================
@@ -419,7 +496,7 @@ async def get_exchange_monitor_currencies():
 @router.put(
     "/update-currencies",
     tags=["Venezuela | Save Data"],
-    dependencies=[Depends(verify_write_access)],
+    dependencies=[Depends(enforce_write_rate_limit), Depends(verify_write_access)],
     summary="Actualiza y persiste las tasas según el Body por mercado",
     description="Persiste en la base de datos lo que indique el **Body por mercado** (máquina de estados, ver `MarketSelection`). Requiere autenticación de escritura mediante firma de Upstash QStash (`Upstash-Signature`) o `Authorization: Bearer <UPDATE_API_KEY>`. Solo aplican los modos **en vivo** (`solo-dolar`, `todas`, `average`, `ambas`, `own`, `own+monitor`); los modos de BD (`bd-*`) no son válidos aquí (persiste datos frescos). Un mercado **no mencionado** se trata como `off`. Ejecuta los fetch en paralelo y guarda tasas y fechas de plataforma (BCV/Exchange Monitor).",
     response_model=BaseResponse[UpdateCurrenciesResponseData],
@@ -429,6 +506,7 @@ async def get_exchange_monitor_currencies():
         200: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Base de datos actualizada correctamente"},
         207: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Actualización parcial: algunas fuentes se actualizaron y otras fallaron"},
         401: {"model": ErrorResponse, "description": "No autorizado (firma QStash o Bearer token inválido o ausente)"},
+        429: {"model": ErrorResponse, "description": "Demasiadas peticiones de escritura"},
         422: {"model": ErrorResponse, "description": "Body inválido (modo no permitido para el mercado, o modo 'bd-*' en update)"},
         408: {"model": ErrorResponse, "description": "Tiempo de espera agotado durante la actualización masiva"},
         502: {"model": ErrorResponse, "description": "Alguna de las fuentes seleccionadas no está disponible o respondió con un error"},
@@ -450,6 +528,8 @@ async def update_currencies(selection: MarketSelection, response: Response):
                     "Mercados afectados: " + ", ".join(db_markets) + "."),
         )
     result = await dollar_service.update_from_selection(selection)
+    for market in result.get("succeeded_markets", []):
+        live_rate_cache.invalidate_prefix(f"{market}:")
     if result.get("failed_markets"):
         failed = result["failed_markets"]
         failed_names = sorted(
@@ -469,7 +549,7 @@ async def update_currencies(selection: MarketSelection, response: Response):
         response.status_code = status.HTTP_207_MULTI_STATUS
         return api_response(
             result,
-            detail=c.STATUS_PARTIAL_MSG,
+            status=c.STATUS_PARTIAL_MSG,
             message=c.STATUS_PARTIAL_DETAILS,
         )
     return api_response(result)

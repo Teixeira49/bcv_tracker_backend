@@ -1,7 +1,7 @@
 from fastapi.responses import JSONResponse
 from api.utils.constants.constants import Constants as c
 
-def api_response(data=None, detail=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS):
+def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS):
     """Arma el envelope de éxito estándar: ``{status, message, data?}``.
 
     Es el envoltorio único de respuestas exitosas de la API, para que todos los
@@ -19,20 +19,25 @@ def api_response(data=None, detail=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS)
     este helper; para errores se usa ``raise HTTPException`` + ``error_response``.
 
     :param data: payload de la respuesta (dict/list/modelo); omitido si es ``None``.
-    :param detail: valor del campo ``status`` (por defecto ``"Success"``).
+    :param status: valor del campo ``status`` (por defecto ``"Success"``).
     :param message: mensaje descriptivo de la operación.
     :return: ``dict`` con el envelope estándar, listo para que FastAPI lo valide
         contra el ``response_model`` de la ruta.
     """
     content = {
-        "status": detail,
+        "status": status,
         "message": message,
     }
     if data is not None:
         content["data"] = data
     return content
 
-def error_response(message, status=c.STATUS_ERROR_MSG, status_code=c.STATUS_INTERNAL_SERVER_ERROR):
+def error_response(
+    message,
+    status=c.STATUS_ERROR_MSG,
+    status_code=c.STATUS_INTERNAL_SERVER_ERROR,
+    headers=None,
+):
     """Arma el envelope de error estándar (`ErrorResponse`): {status, message}.
 
     Mantiene la forma consistente con `api_response` para que el frontend
@@ -43,5 +48,6 @@ def error_response(message, status=c.STATUS_ERROR_MSG, status_code=c.STATUS_INTE
         content={
             "status": status,
             "message": message,
-        }
+        },
+        headers=headers,
     )

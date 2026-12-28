@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, FileResponse, Response
 import traceback
 from dotenv import load_dotenv
@@ -51,9 +52,9 @@ async def lifespan(app: FastAPI):
     import httpx
     from api.utils.constants.constants import Constants as c
     secure_client = httpx.AsyncClient(verify=True)
-    # `verify=c.VERIFY` (False): cliente sin TLS reservado al host del BCV; el
-    # HttpClient solo lo usa cuando la llamada pide verify=False explícitamente.
-    insecure_client = httpx.AsyncClient(verify=c.VERIFY)
+    # `verify=c.BCV_VERIFY_TLS` (False): cliente sin TLS reservado al host del
+    # BCV; HttpClient solo lo usa cuando verify=False y el host coincide con BCV.
+    insecure_client = httpx.AsyncClient(verify=c.BCV_VERIFY_TLS)
     app.state.http_client = secure_client
     app.state.http_client_insecure = insecure_client
     try:
@@ -104,7 +105,28 @@ def custom_openapi():
         "url": "/logo_center.svg",
         "altText": "DolarTracker Logo"
     }
-    
+
+    # FastAPI agrupa dos Security() dentro de una misma dependencia como un solo
+    # objeto (AND en OpenAPI 3). En runtime aceptamos QStashSignature O
+    # BearerAuth, así que normalizamos a entradas separadas (OR en OpenAPI 3).
+    for path_item in openapi_schema.get("paths", {}).values():
+        if not isinstance(path_item, dict):
+            continue
+        for operation in path_item.values():
+            if not isinstance(operation, dict) or "security" not in operation:
+                continue
+            normalized = []
+            for req in operation["security"]:
+                if isinstance(req, dict) and "QStashSignature" in req and "BearerAuth" in req:
+                    normalized.append({"QStashSignature": req["QStashSignature"]})
+                    normalized.append({"BearerAuth": req["BearerAuth"]})
+                    for key, value in req.items():
+                        if key not in ("QStashSignature", "BearerAuth"):
+                            normalized.append({key: value})
+                else:
+                    normalized.append(req)
+            operation["security"] = normalized
+
     app.openapi_schema = openapi_schema
     return app.openapi_schema
 
@@ -135,6 +157,15 @@ try:
     app.license_info = c.APP_LICENSE
     app.contact = c.APP_CONTACT
     app.openapi_tags = tags_metadata
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=Config.get_cors_origins(),
+        allow_credentials=False,
+        allow_methods=list(c.CORS_ALLOW_METHODS),
+        allow_headers=list(c.CORS_ALLOW_HEADERS),
+        expose_headers=list(c.CORS_EXPOSE_HEADERS),
+    )
     
     # Endpoints de negocio: el router de versión v1 se monta bajo `/api/v1`
     # (Constants.API_V1_STR). v1 ya ensambla los controllers por país, que
@@ -187,7 +218,11 @@ try:
                     endpoint=f"{request.method} {request.url.path}",
                 )
             )
-        return error_response(message=str(exc.detail), status_code=exc.status_code)
+        return error_response(
+            message=str(exc.detail),
+            status_code=exc.status_code,
+            headers=exc.headers,
+        )
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):

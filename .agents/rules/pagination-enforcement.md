@@ -42,9 +42,9 @@ Antes de paginar el primer endpoint, hay que añadir estas tres piezas:
 
 3.  **Soporte de `meta` en el helper `api_response`** (`api/core/response/response_wrapper.py`), para que pueda incluir el objeto en la respuesta:
     ```python
-    def api_response(data=None, detail=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS,
+    def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS,
                      status_code=c.STATUS_OK, meta=None):
-        content = {"status": detail, "message": message}
+        content = {"status": status, "message": message}
         if data is not None:
             content["data"] = data
         if meta is not None:

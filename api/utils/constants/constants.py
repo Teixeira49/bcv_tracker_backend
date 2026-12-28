@@ -17,7 +17,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 *   **DolarAPI**: Agregador del dólar oficial y paralelo (USD/VES).
 *   **Exchange Monitor**: Agregador de mercados (valor propio + promedio estimado + mercados que reporta).
 ### Características Principales:
-*   **Caché inteligente**: Recuperación rápida de datos almacenados.
+*   **Caché inteligente**: Caché TTL en memoria por fuente para lecturas en vivo y respaldo persistente en base de datos.
 *   **Promediado automático**: Cálculo de valores medios en mercados volátiles.
 *   **Persistencia**: Actualización masiva de la base de datos con un solo clic.
     """
@@ -47,11 +47,43 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     PAGE_LIMIT = 10
 
-    F_HTML = 'html.parser'
+    F_HTML = 'lxml'
 
-    VERIFY = False
+    # La verificación TLS se desactiva EXCLUSIVAMENTE para el host oficial del
+    # BCV debido a incidencias recurrentes con su cadena de certificados en
+    # entornos Linux/serverless. HttpClient rechaza verify=False para cualquier
+    # otro host (ver api/core/client/http_client.py).
+    BCV_VERIFY_TLS = False
 
     HTTP_TIMEOUT = 10.0
+
+    # --- CORS ---
+    # Orígenes locales por defecto cuando CORS_ORIGINS no está definida. En
+    # producción/preview se configura con la lista explícita separada por comas.
+    CORS_DEFAULT_ORIGINS = (
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+    )
+
+    CORS_ALLOW_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
+    CORS_ALLOW_HEADERS = ("Authorization", "Content-Type", "Upstash-Signature")
+
+    CORS_EXPOSE_HEADERS = ("Retry-After",)
+
+    # --- Caché en memoria (TTL por tipo de fuente) ---
+    # BCV cambia una vez al día; agregadores en minutos; paralelo/P2P en segundos.
+    CACHE_TTL_BCV_SECONDS = 1800
+
+    CACHE_TTL_AGGREGATOR_SECONDS = 300
+
+    CACHE_TTL_PARALLEL_SECONDS = 60
+
+    CACHE_TTL_CRYPTO_SECONDS = 45
+
+    CACHE_MAX_ENTRIES = 128
 
     # --- Logging ---
     # Namespace raíz de los loggers del proyecto. Todo logger se cuelga de aquí
@@ -92,6 +124,21 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
     STATUS_REQUEST_TIMEOUT = 408
 
     STATUS_REQUEST_TIMEOUT_MSG = 'Request Timeout'
+
+    STATUS_TOO_MANY_REQUESTS = 429
+
+    STATUS_TOO_MANY_REQUESTS_MSG = 'Too Many Requests'
+
+    # --- Rate-limit de endpoints de escritura ---
+    WRITE_RATE_LIMIT_MAX_REQUESTS = 10
+
+    WRITE_RATE_LIMIT_WINDOW_SECONDS = 60
+
+    WRITE_RATE_LIMIT_MAX_KEYS = 2048
+
+    WRITE_RATE_LIMIT_EXCEEDED_MSG = (
+        'Demasiadas peticiones de escritura. Intenta nuevamente más tarde.'
+    )
 
     STATUS_BAD_GATEWAY = 502
 

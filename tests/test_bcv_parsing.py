@@ -131,3 +131,8 @@ def test_exchange_monitor_currency_parses_thousands_dot_rate():
 
     assert cur.value == 1061.15
     assert cur.platform == c.EXCHANGE_MONITOR_NAME
+
+
+def test_bcv_uses_lxml_parser_constant():
+    """Issue #45: el parser configurado para BeautifulSoup es lxml."""
+    assert c.F_HTML == "lxml"
