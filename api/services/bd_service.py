@@ -1,16 +1,24 @@
 """Capa de acceso y persistencia en base de datos (SQLAlchemy 2.0)."""
 from dataclasses import dataclass, field
+from datetime import datetime
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, cast
 from weakref import WeakKeyDictionary
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, or_, text
 from sqlalchemy.engine import Connection, Engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, contains_eager, sessionmaker
 from sqlalchemy.pool import NullPool
 
 from api.core.config.config import get_settings
-from api.models.bd_currency import Base, Country, Currency, CurrencyType, Platform
+from api.models.bd_currency import (
+    Base,
+    Country,
+    Currency,
+    CurrencyHistory,
+    CurrencyType,
+    Platform,
+)
 from api.models.bd_setting import AppSetting  # noqa: F401 - registra la tabla en Base.metadata
 from api.utils.constants.constants import Constants
 from api.utils.helpers.helper import Helper
@@ -416,7 +424,10 @@ def save_currencies_to_db(currencies: List[Currency]) -> None:
                 if row_key not in existing_by_key:
                     existing_by_key[row_key] = row
 
+        recorded_at = now.replace(tzinfo=None) if now.tzinfo is not None else now
+
         for cur, key in resolved:
+            country_code, currency_id, platform_id, variant, market_type = key
             existing_row = existing_by_key.get(key)
             if existing_row is not None:
                 cur.change = helper.rate_of_change(existing_row.value, cur.value)
@@ -425,9 +436,11 @@ def save_currencies_to_db(currencies: List[Currency]) -> None:
                 if cur.source_date is not None:
                     existing_row.source_date = cur.source_date
                 existing_row.updateDate = now
+                effective_source_date = (
+                    cur.source_date if cur.source_date is not None else existing_row.source_date
+                )
             else:
                 cur.change = 0.0
-                country_code, currency_id, platform_id, variant, market_type = key
                 new_currency = Currency(
                     country_code=country_code,
                     currency_id=currency_id,
@@ -442,10 +455,119 @@ def save_currencies_to_db(currencies: List[Currency]) -> None:
                 )
                 session.add(new_currency)
                 existing_by_key[key] = new_currency
+                effective_source_date = cur.source_date
+
+            session.add(
+                CurrencyHistory(
+                    country_code=country_code,
+                    currency_id=currency_id,
+                    platform_id=platform_id,
+                    variant=variant,
+                    market_type=market_type,
+                    value=float(cur.value),
+                    change=float(cur.change),
+                    source_date=effective_source_date,
+                    recorded_at=recorded_at,
+                )
+            )
 
         session.commit()
     except Exception:
         session.rollback()
         raise
+    finally:
+        session.close()
+
+
+def normalize_to_caracas_naive(dt: datetime) -> datetime:
+    """Normaliza un ``datetime`` (aware o naive) a hora ``America/Caracas`` sin tzinfo.
+
+    Coincide con el formato almacenado en ``currency_history.recorded_at``,
+    evitando comparaciones inconsistentes o ``TypeError`` entre naive y aware.
+    """
+    if dt.tzinfo is not None:
+        return dt.astimezone(Helper.CARACAS_TZ).replace(tzinfo=None)
+    return dt
+
+
+def get_currency_history(
+    *,
+    code: Optional[str] = None,
+    platform: Optional[str] = None,
+    variant: Optional[str] = None,
+    market_type: Optional[str] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+    country_code: Optional[str] = Constants.DEFAULT_COUNTRY_CODE,
+    page: int = 1,
+    size: int = 10,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Consulta la serie temporal ``currency_history`` filtrada y paginada.
+
+    Usa ``INNER JOIN`` + ``contains_eager`` sobre ``country``, ``currency_type``
+    y ``platform_entity`` para evitar consultas N+1, ordenando de más reciente
+    a más antiguo (``recorded_at DESC, id DESC``).
+    """
+    session = SessionLocal()
+    try:
+        base_query = (
+            session.query(CurrencyHistory)
+            .join(CurrencyHistory.country)
+            .join(CurrencyHistory.currency_type)
+            .join(CurrencyHistory.platform_entity)
+        )
+
+        if country_code:
+            base_query = base_query.filter(
+                CurrencyHistory.country_code == country_code.strip().upper()
+            )
+        if code:
+            base_query = base_query.filter(
+                CurrencyType.code == code.strip().upper()
+            )
+        if platform:
+            plat_lower = platform.strip().lower()
+            base_query = base_query.filter(
+                or_(
+                    func.lower(Platform.slug) == plat_lower,
+                    func.lower(Platform.name) == plat_lower,
+                )
+            )
+        if variant:
+            base_query = base_query.filter(
+                CurrencyHistory.variant == variant.strip().lower()
+            )
+        if market_type:
+            base_query = base_query.filter(
+                CurrencyHistory.market_type == market_type.strip().lower()
+            )
+        if start_date is not None:
+            base_query = base_query.filter(
+                CurrencyHistory.recorded_at >= normalize_to_caracas_naive(start_date)
+            )
+        if end_date is not None:
+            base_query = base_query.filter(
+                CurrencyHistory.recorded_at <= normalize_to_caracas_naive(end_date)
+            )
+
+        total_raw = base_query.with_entities(func.count(CurrencyHistory.id)).scalar()
+        total = int(total_raw or 0)
+        offset = (page - 1) * size
+        if total == 0 or offset >= total:
+            return [], total
+
+        rows = cast(
+            List[CurrencyHistory],
+            base_query.options(
+                contains_eager(CurrencyHistory.country),
+                contains_eager(CurrencyHistory.currency_type),
+                contains_eager(CurrencyHistory.platform_entity),
+            )
+            .order_by(CurrencyHistory.recorded_at.desc(), CurrencyHistory.id.desc())
+            .offset(offset)
+            .limit(size)
+            .all(),
+        )
+        return [row.to_dict() for row in rows], total
     finally:
         session.close()

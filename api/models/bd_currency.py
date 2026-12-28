@@ -8,6 +8,8 @@ Implementa el modelo relacional de los issues #73 y #74:
   ``countries``, ``currency_types`` y ``platforms``, separando ``variant``
   (``na`` | ``buy`` | ``sell`` | ``average``) de ``market_type``
   (``na`` | ``official`` | ``parallel``) e incorporando ``source_date``.
+- ``currency_history`` (``CurrencyHistory``): serie temporal append-only sobre
+  las mismas FKs y ejes de dominio, registrando cada captura con ``recorded_at``.
 """
 from datetime import datetime
 from typing import Any, Dict, Optional
@@ -18,6 +20,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
@@ -27,6 +30,13 @@ from sqlalchemy import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from api.utils.constants.constants import Constants as c
+from api.utils.helpers.helper import Helper
+
+
+def caracas_now_naive() -> datetime:
+    """Devuelve la hora actual en ``America/Caracas`` como ``datetime`` naive."""
+    now = Helper().getZoneTime()
+    return now.replace(tzinfo=None) if now.tzinfo is not None else now
 
 
 class Base(DeclarativeBase):
@@ -286,6 +296,140 @@ class Currency(Base):
             "change": self.change,
             "createDate": self.createDate.isoformat() if self.createDate else None,
             "updateDate": self.updateDate.isoformat() if self.updateDate else None,
+        }
+
+
+class CurrencyHistory(Base):
+    """Serie temporal append-only de cotizaciones históricas (``currency_history``)."""
+
+    __tablename__ = "currency_history"
+    __table_args__ = (
+        CheckConstraint(
+            "variant IN ('na', 'buy', 'sell', 'average')",
+            name="ck_currency_history_variant",
+        ),
+        CheckConstraint(
+            "market_type IN ('na', 'official', 'parallel')",
+            name="ck_currency_history_market_type",
+        ),
+        Index(
+            "ix_currency_history_lookup",
+            "country_code",
+            "currency_id",
+            "platform_id",
+            "variant",
+            "market_type",
+            "recorded_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    country_code: Mapped[str] = mapped_column(
+        String(2),
+        ForeignKey("countries.code", name="fk_currency_history_country_code"),
+        nullable=False,
+        server_default=c.DEFAULT_COUNTRY_CODE,
+        default=c.DEFAULT_COUNTRY_CODE,
+    )
+    currency_id: Mapped[int] = mapped_column(
+        ForeignKey("currency_types.id", name="fk_currency_history_currency_id"),
+        nullable=False,
+    )
+    platform_id: Mapped[int] = mapped_column(
+        ForeignKey("platforms.id", name="fk_currency_history_platform_id"),
+        nullable=False,
+    )
+    variant: Mapped[str] = mapped_column(
+        String, nullable=False, server_default=c.VARIANT_NA, default=c.VARIANT_NA
+    )
+    market_type: Mapped[str] = mapped_column(
+        String, nullable=False, server_default=c.MARKET_TYPE_NA, default=c.MARKET_TYPE_NA
+    )
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    change: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    source_date: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, index=True, default=caracas_now_naive
+    )
+
+    country: Mapped[Country] = relationship("Country")
+    currency_type: Mapped[CurrencyType] = relationship("CurrencyType")
+    platform_entity: Mapped[Platform] = relationship("Platform")
+
+    @property
+    def code(self) -> str:
+        rel = self.__dict__.get("currency_type")
+        if rel is not None:
+            return str(rel.code)
+        if self.__dict__.get("currency_id") is not None and self.currency_type is not None:
+            return str(self.currency_type.code)
+        return ""
+
+    @property
+    def name(self) -> str:
+        rel = self.__dict__.get("currency_type")
+        if rel is not None:
+            return str(rel.name)
+        if self.__dict__.get("currency_id") is not None and self.currency_type is not None:
+            return str(self.currency_type.name)
+        return ""
+
+    @property
+    def platform(self) -> str:
+        rel = self.__dict__.get("platform_entity")
+        if rel is not None:
+            return str(rel.name)
+        if self.__dict__.get("platform_id") is not None and self.platform_entity is not None:
+            return str(self.platform_entity.name)
+        return ""
+
+    @property
+    def asset_type(self) -> Optional[str]:
+        rel = self.__dict__.get("currency_type")
+        if rel is not None:
+            return str(rel.asset_type)
+        if self.__dict__.get("currency_id") is not None and self.currency_type is not None:
+            return str(self.currency_type.asset_type)
+        return None
+
+    @property
+    def platform_logo_url(self) -> Optional[str]:
+        rel = self.__dict__.get("platform_entity")
+        if rel is not None:
+            return cast_str_or_none(rel.logo_url)
+        if self.__dict__.get("platform_id") is not None and self.platform_entity is not None:
+            return cast_str_or_none(self.platform_entity.logo_url)
+        return None
+
+    def __repr__(self) -> str:
+        return (
+            f"<CurrencyHistory(id={self.id}, country={self.country_code}, "
+            f"code={self.code}, platform={self.platform}, variant={self.variant}, "
+            f"market_type={self.market_type}, value={self.value}, "
+            f"recorded_at={self.recorded_at})>"
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        raw_market_type = self.market_type
+        serialized_market_type: Optional[str] = (
+            None
+            if raw_market_type in (None, "", c.MARKET_TYPE_NA)
+            else str(raw_market_type)
+        )
+        return {
+            "id": self.id,
+            "country_code": self.country_code or c.DEFAULT_COUNTRY_CODE,
+            "code": self.code,
+            "name": self.name,
+            "platform": self.platform,
+            "variant": self.variant or c.VARIANT_NA,
+            "market_type": serialized_market_type,
+            "asset_type": self.asset_type,
+            "source_date": self.source_date,
+            "value": self.value,
+            "change": self.change,
+            "recorded_at": self.recorded_at.isoformat() if self.recorded_at else None,
+            "platform_img": self.platform_logo_url or "",
         }
 
 

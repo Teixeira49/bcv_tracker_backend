@@ -17,7 +17,7 @@ El **BCV Tracker Backend** es una API RESTful desarrollada con **FastAPI** que a
   - **Yadio.io**: Tasas de mercado paralelo y criptomonedas.
   - **Exchange Monitor**: Agregador de mercados. Como el sitio renderiza las tasas por JavaScript, se resuelve con un scraping híbrido (token CSRF del HTML + endpoint de datos JSON); se expone su valor propio, el promedio estimado y los mercados que reporta.
 - **Procesamiento Concurrente**: Utiliza `asyncio` y `httpx` para realizar múltiples peticiones en paralelo, garantizando tiempos de respuesta ultrarrápidos.
-- **Persistencia de Datos**: Integración con PostgreSQL (via SQLAlchemy) para guardar las últimas tasas y calcular variaciones (ROC - Rate of Change).
+- **Persistencia de Datos e Histórico**: Integración con PostgreSQL (via SQLAlchemy) con doble modelo: tabla `currencies` como snapshot vigente de lectura rápida y tabla append-only `currency_history` para la serie temporal completa (calculando variaciones ROC - Rate of Change y consultable vía `GET /api/v1/venezuela/history` con filtros y paginación).
 - **Cálculos Inteligentes**: Generación de promedios para el mercado de Binance P2P.
 - **Preparado para Cloud**: Configuración lista para desplegar en **Vercel** y soporte para **Docker**.
 - **Manejo de Errores Robusto**: Sistema de recuperación ante fallos en la inicialización y trazabilidad de errores.
@@ -178,7 +178,12 @@ Las principales librerías utilizadas en este proyecto son:
 
 5. **Inicializar / migrar el esquema**:
 
-   El esquema se gestiona con **Alembic**. La configuración vive en `alembic.ini` y las migraciones en `migrations/` (`migrations/versions/` contiene la línea base `0001_initial_schema`, con las tablas `currencies` y `platform_dates`). Alembic toma la URL de la BD de la variable de entorno `DATABASE_URL` (la misma que usa la app; no se hardcodea en `alembic.ini`).
+   El esquema se gestiona con **Alembic**. La configuración vive en `alembic.ini` y las migraciones en `migrations/` (`migrations/versions/` parte de `0001_initial_schema` hasta `0004_normalize_schema_and_market_type` —catálogos normalizados `currency_types`, `countries`, `platforms` y snapshot vigente `currencies`— y `0005_add_currency_history_table` para la serie temporal append-only `currency_history`). Alembic toma la URL de la BD de la variable de entorno `DATABASE_URL` (la misma que usa la app; no se hardcodea en `alembic.ini`).
+
+   **Modelo de datos e histórico (`GET /api/v1/venezuela/history`):**
+   - `currencies` mantiene el **último snapshot** vigente por `(country_code, currency_id, platform_id, variant, market_type)` para lecturas rápidas.
+   - `currency_history` registra de forma **append-only** cada actualización persistida con su `change` (ROC), `source_date` y `recorded_at` (`America/Caracas`).
+   - `GET /api/v1/venezuela/history` expone la serie temporal paginada (`page`, `size`, `meta: PaginationMeta`) con filtros por `code`, `platform` (slug o nombre), `variant`, `market_type` y rango `[start_date, end_date]`.
 
    Para crear/actualizar el esquema en tu base de datos:
    ```bash

@@ -24,7 +24,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from api.main import app
-from api.controller import venezuela_controller
+from api.controller import history_controller, venezuela_controller
 from api.core.response.response_wrapper import api_response
 from api.utils.constants.constants import Constants as c
 
@@ -48,10 +48,19 @@ def test_api_response_returns_plain_dict_not_response():
 
 
 def test_api_response_omits_data_when_none():
-    """La clave ``data`` se omite cuando no se provee payload."""
+    """La clave ``data`` y ``meta`` se omiten cuando no se proveen."""
     result = api_response()
     assert "data" not in result
+    assert "meta" not in result
     assert set(result.keys()) == {"status", "message"}
+
+
+def test_api_response_includes_meta_when_provided():
+    """La clave ``meta`` se incluye únicamente cuando se provee."""
+    meta = {"page": 1, "size": 10, "total": 25, "total_pages": 3}
+    result = api_response([{"id": 1}], meta=meta)
+    assert result["meta"] == meta
+    assert set(result.keys()) == {"status", "message", "data", "meta"}
 
 
 def test_api_response_uses_status_and_message_parameters():
@@ -67,13 +76,17 @@ def test_api_response_rejects_legacy_detail_parameter():
 
 
 def test_all_business_routes_declare_response_model():
-    """Cada ruta del router de Venezuela declara un ``response_model``.
+    """Cada ruta de los routers de Venezuela e histórico declara un ``response_model``.
 
     Garantiza que el contrato documentado en OpenAPI existe para toda operación
     (base del guardrail: sin ``response_model`` no hay nada que FastAPI enforce).
     """
-    routes = [r for r in venezuela_controller.router.routes if isinstance(r, APIRoute)]
-    assert routes, "el router de Venezuela no expone rutas"
+    routes = [
+        r
+        for r in (*venezuela_controller.router.routes, *history_controller.router.routes)
+        if isinstance(r, APIRoute)
+    ]
+    assert routes, "los routers de Venezuela no exponen rutas"
     sin_modelo = [f"{sorted(r.methods)} {r.path}" for r in routes if r.response_model is None]
     assert not sin_modelo, f"rutas sin response_model: {sin_modelo}"
 

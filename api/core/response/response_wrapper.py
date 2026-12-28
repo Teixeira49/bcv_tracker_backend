@@ -1,12 +1,13 @@
 from fastapi.responses import JSONResponse
 from api.utils.constants.constants import Constants as c
 
-def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS):
-    """Arma el envelope de éxito estándar: ``{status, message, data?}``.
+def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS, meta=None):
+    """Arma el envelope de éxito estándar: ``{status, message, data?, meta?}``.
 
     Es el envoltorio único de respuestas exitosas de la API, para que todos los
-    endpoints devuelvan la misma forma que consume el frontend. La clave
-    ``data`` solo se incluye cuando se provee (no se serializa ``None``).
+    endpoints devuelvan la misma forma que consume el frontend. Las claves
+    ``data`` y ``meta`` solo se incluyen cuando se proveen (no se serializa
+    ``None`` en el dict).
 
     Devuelve un **dict plano** (no un ``Response``) a propósito: al retornar el
     dict, FastAPI **sí aplica el ``response_model=BaseResponse[T]`` declarado en
@@ -21,6 +22,7 @@ def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS)
     :param data: payload de la respuesta (dict/list/modelo); omitido si es ``None``.
     :param status: valor del campo ``status`` (por defecto ``"Success"``).
     :param message: mensaje descriptivo de la operación.
+    :param meta: metadatos de paginación (dict/modelo); omitido si es ``None``.
     :return: ``dict`` con el envelope estándar, listo para que FastAPI lo valide
         contra el ``response_model`` de la ruta.
     """
@@ -30,6 +32,8 @@ def api_response(data=None, status=c.STATUS_OK_MSG, message=c.STATUS_OK_DEATILS)
     }
     if data is not None:
         content["data"] = data
+    if meta is not None:
+        content["meta"] = meta
     return content
 
 def error_response(
