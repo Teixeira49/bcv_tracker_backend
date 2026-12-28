@@ -296,6 +296,14 @@ def _backfill_currencies(
 def upgrade() -> None:
     now = datetime.now(timezone.utc).replace(tzinfo=None)
 
+    bind = op.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        # Alembic crea alembic_version.version_num como VARCHAR(32) por defecto;
+        # esta revisión mide 37 caracteres y PostgreSQL rechaza valores > 32.
+        op.execute(
+            "ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(128)"
+        )
+
     op.create_table(
         "currency_types",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
