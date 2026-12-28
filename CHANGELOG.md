@@ -5,6 +5,58 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.0.0] - 2026-12-28
+
+_The Architecture, Normalization & History Update. Detalle completo en [`docs/release/RELEASE_v4.0.0.md`](docs/release/RELEASE_v4.0.0.md)._
+
+### Added
+- **Histórico append-only (`currency_history`)**: nueva tabla con las mismas claves de dominio y FKs del esquema normalizado, migración Alembic `0005_add_currency_history_table`, inserción atómica en `save_currencies_to_db` y endpoint paginado `GET /api/v1/venezuela/history` en `api/controller/history_controller.py` con `PaginationMeta` en `BaseResponse.meta` (#14).
+- **Endpoint parametrizado por mercado**: nueva ruta `PUT /api/v1/venezuela/update-currencies/{market}` (`market: MarketName`) protegida con `enforce_write_rate_limit` y `verify_write_access`, manteniendo la agrupación de tags en Swagger (#70, #69).
+- **Esquema relacional normalizado**: nuevas tablas `countries` (PK ISO `code CHAR(2)`), `platforms` y `currency_types` (`fiat` | `stablecoin` | `crypto`) con migración única Alembic `0004_normalize_schema_and_market_type` y columna `source_date` en `currencies` (#73, #74).
+- **Despacho asíncrono de alertas vía Upstash QStash**: endpoint `POST /api/v1/internal/alerts/dispatch` protegido con `verify_write_access` (`Upstash-Signature`) y `enforce_write_rate_limit`, evaluación de cooldown antes de publicar, envío paralelo Email + Telegram con `asyncio.gather` reutilizando `httpx.AsyncClient` compartido, *loop guard* y fallback local/tests sin `QSTASH_TOKEN` (#149).
+- **Observabilidad y trazabilidad**: middleware ASGI puro `RequestIDMiddleware` (`X-Request-ID` propagado vía `ContextVar`, respuestas HTTP, CORS y `AlertEvent` sin alterar `dedup_key()`) y logs estructurados configurables vía `LOG_FORMAT=json|text` (#145).
+- **Hardening de arranque y readiness**: `GET /health/ready` (`SELECT 1` vía `asyncio.to_thread` → `200`/`503`) manteniendo `/health` como liveness, `/__import_error` y tracebacks ocultos sin flag debug en producción, y exclusión de `init_db()` del cold start productivo (#144).
+- **UI de bienvenida y vistas de error**: panel de bienvenida rediseñado con enlaces y paleta `themeV2` (#8, PR #142), helper compartido `api/utils/html/head_links.py` y vista branded `api/utils/html/error_html.py` alineada con `/docs` y `/redoc` (#7).
+- **Seguridad y operación HTTP**: `CORSMiddleware` configurable por `CORS_ORIGINS` (PR #133), rate-limiting acotado con esquemas OpenAPI OR (`QStashSignature` / `BearerAuth`), aislamiento del bypass TLS exclusivamente al host del BCV (PR #126), `pool_pre_ping` + `NullPool` para serverless (PR #127) y caché TTL en memoria por fuente (PR #128).
+- **Tooling de releases**: nueva skill `.agents/skills/release-manager/SKILL.md` alineada con `.agents/rules/release-versioning.md` y `.claude/pr-config.json` (#153).
+
+### Changed
+- **BREAKING**: contrato `/api/v1` actualizado con nombres canónicos limpios de moneda sin sufijos `-Buy`/`-Sell` (Opción A: `"Tether"`, `"USD Coin"`, `"Dólar"`), separación explícita de `market_type` (`'official' | 'parallel' | 'na'`, serializado como `null` en JSON cuando es `'na'`) respecto a `variant` (`'na' | 'buy' | 'sell' | 'average'`), y `UNIQUE(country_code, currency_id, platform_id, variant, market_type)` (#73, #74).
+- **BREAKING**: Exchange Monitor normalizado bajo código `USD` y `market_type='parallel'` (`ve-em` → `variant='na'`, `ve-average` → `variant='average'`) (#73, #74).
+- **Provider Pattern**: `api/services/dollar_services.py` dividido en 9 proveedores independientes en `api/providers/*.py` bajo `BaseRateProvider` / `ProviderRegistry` (`api/providers/base.py`), dejando `DollarService` como orquestador ligero y preservando `lxml` + `asyncio.to_thread` (#45, PR #140) y type hints verificados con `mypy` (#23, PR #139) (#146).
+- **Inyección de dependencias y singleflight**: `DollarService` y `HttpClient` unificados vía `app.state` + `Depends` (`api/core/dependencies.py`), `httpx.AsyncClient` compartido entre HTTP, Telegram y alertas, `live_rate_cache` movida al servicio con singleflight por `(loop, key)` eliminando el doble `deepcopy` e interfaz desacoplada `RateCacheStore` lista para Redis a futuro (#148).
+- **Configuración tipada**: `Config` y todos los `os.getenv()` dispersos migrados a `Settings(BaseSettings)` (`pydantic-settings==2.15.0`) conservando nombres exactos de variables y comportamiento *fail-fast* sin exponer secretos (#147).
+- **Lecturas sin N+1 y Swagger**: consultas con `joinedload`/`contains_eager` en 1 query con `INNER JOIN` (#74), agrupación de endpoints de Swagger por tag de mercado con guardrail (#69, PR #141), parámetro `status` en `api_response` (PR #137), migración a SQLAlchemy 2.0 `DeclarativeBase` (PR #151) y `Constants.VERSION` actualizado a `4.0.0`.
+
+### Removed
+- **BREAKING**: tabla `platform_dates` (la fecha reportada por la fuente pasa a `currencies.source_date`) (#74).
+- **BREAKING**: valores heredados `"oficial"`/`"paralelo"` en `variant` y códigos sintéticos `"em"`/`"average"` (#73).
+
+## [3.2.0] - 2026-12-27
+
+_The Operations, Alerts & Telegram Bot Update. Detalle completo en [`docs/release/RELEASE_v3.2.0.md`](docs/release/RELEASE_v3.2.0.md)._
+
+### Added
+- **Bot de Telegram completo e interactivo**: `TelegramBotClient` sobre `httpx`, endpoint webhook `POST /telegram/webhook` con validación *fail-closed* de `X-Telegram-Bot-Api-Secret-Token`, script CLI `scripts/register_telegram_webhook.py` (`--dry-run`, `--info`, `--delete`, `--commands`, `allowed_updates=["message", "callback_query"]`) y documentación en `docs/architecture/telegram-bot.md` (#76, #135).
+- **Comandos y UX interactiva en Telegram**: `/tasas`, `/dolar`, `/mercado <nombre>`, `/help`, `/start` con lectura desde BD (`saved-currencies`) por defecto, menú nativo (`setMyCommands`), fallback amigable, formato HTML con branding **DolarTracker**, teclados inline, manejo de `callback_query` (`editMessageText` + `answerCallbackQuery`) y paginación por plataforma (#77, #78).
+- **Canal de alertas en vivo por Telegram** (`TelegramAlertChannel`, tópico `alerts.telegram`) integrado en `AlertDispatcher` con escape HTML y truncamiento seguro (#114).
+- **Sistema de alertas por correo vía Resend** (`ResendEmailAlertChannel`, plantilla HTML y cooldown anti-spam por tópico) y captura genérica mediante `AlertLoggingHandler` + alertas en `HTTPException` 5xx (#113, #122).
+- **Configuraciones dinámicas (`app_settings`)**: tabla en PostgreSQL con migración Alembic `0003_add_app_settings_table`, servicio `settings_service` y endpoints CRUD protegidos bajo `/api/v1/admin/settings` (#111, #112).
+- **Cron serverless con Upstash QStash**: autenticación dual (`Upstash-Signature` o `Authorization: Bearer <UPDATE_API_KEY>`) en `PUT /api/v1/venezuela/update-currencies` y script declarativo `scripts/sync_qstash_schedules.py` (#107).
+- **Tolerancia a fallos parciales (`207 Multi-Status`)** en `update-currencies` con reintento por fuente y detalle estructurado de mercados exitosos/fallidos (PR #118).
+
+### Changed
+- `Constants.VERSION` actualizado a `3.2.0`.
+- Encabezado `Cache-Control` añadido a las respuestas de íconos estáticos (`/favicon.ico`, `/favicon.png`, `/apple-touch-icon.png`) (#5).
+
+### Fixed
+- Favicon borroso reemplazado por ICO multi-resolución y PNGs retina (`favicon.png`, `apple-touch-icon.png`) (#5).
+- Sanitización de errores internos, rechazo de tasas no finitas (`NaN`/`Inf`), omisión de reintentos ante timeout, matching case-insensitive de `ves/usd` en Airtm y soporte de separadores de miles en `formatCuValue` (PR #118).
+- Hotfix en `vercel.json` eliminando el catch-all rewrite que interceptaba rutas de la API (PRs #104, #105).
+
+### Removed
+- Workflow obsoleto `.github/workflows/main.yml` de scraping programado en GitHub Actions, reemplazado por Upstash QStash (#107).
+
 ## [3.1.0] - 2026-08-07
 
 _The Data Integrity Update. Detalle completo en [`docs/release/RELEASE_v3.1.0.md`](docs/release/RELEASE_v3.1.0.md)._
@@ -175,6 +227,8 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.0.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.2.0...v4.0.0
+[3.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v2.1.1...v3.0.0
 [2.1.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v2.1.0...v2.1.1
