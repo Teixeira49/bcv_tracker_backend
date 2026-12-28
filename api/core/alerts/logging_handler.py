@@ -6,7 +6,11 @@ import threading
 from typing import Coroutine, Optional
 
 import api.core.alerts.dispatcher as dispatcher_module
-from api.core.alerts.models import AlertEvent, AlertSeverity
+from api.core.alerts.models import (
+    AlertEvent,
+    AlertSeverity,
+    is_in_internal_alert_dispatch,
+)
 from api.utils.constants.constants import Constants as c
 
 _ALERTS_LOGGER_PREFIX = f"{c.LOGGER_NAMESPACE}.alerts"
@@ -41,7 +45,9 @@ class AlertLoggingHandler(logging.Handler):
         self._dispatcher = dispatcher
 
     def _should_ignore(self, record: logging.LogRecord) -> bool:
-        """Evita recursión sobre ``dolartracker.alerts`` y respeta ``skip_alert``."""
+        """Evita recursión sobre ``dolartracker.alerts``, despacho interno y ``skip_alert``."""
+        if is_in_internal_alert_dispatch():
+            return True
         if getattr(record, "skip_alert", False):
             return True
         if record.name == _ALERTS_LOGGER_PREFIX or record.name.startswith(

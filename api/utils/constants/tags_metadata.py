@@ -48,6 +48,10 @@ tags_metadata = [
         "description": "Endpoints internos protegidos para gestionar configuraciones dinámicas por tópico en `app_settings`.",
     },
     {
+        "name": "Internal | Alerts",
+        "description": "Endpoints internos protegidos para el despacho asíncrono de alertas de error vía Upstash QStash.",
+    },
+    {
         "name": "Telegram",
         "description": "Webhook de integración con el bot de Telegram.",
     },

@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     QSTASH_TOKEN: Optional[str] = None
     QSTASH_URL: Optional[str] = None
     BACKEND_BASE_URL: Optional[str] = None
+    QSTASH_PUBLISH_TIMEOUT_SECONDS: float = 2.0
+    ALERT_DELIVERY_TIMEOUT_SECONDS: float = 10.0
 
     # Alertas de error por correo vía Resend (opcionales en arranque local).
     RESEND_API_KEY: Optional[str] = None
@@ -115,6 +117,30 @@ class Settings(BaseSettings):
             )
         return text
 
+    @field_validator("QSTASH_PUBLISH_TIMEOUT_SECONDS", mode="before")
+    @classmethod
+    def _normalize_qstash_publish_timeout(cls, value: object) -> float:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 2.0
+        if not isinstance(value, (int, float, str)):
+            raise ValueError("QSTASH_PUBLISH_TIMEOUT_SECONDS debe ser numérico.")
+        parsed = float(value)
+        if parsed <= 0:
+            raise ValueError("QSTASH_PUBLISH_TIMEOUT_SECONDS debe ser mayor que 0.")
+        return parsed
+
+    @field_validator("ALERT_DELIVERY_TIMEOUT_SECONDS", mode="before")
+    @classmethod
+    def _normalize_alert_delivery_timeout(cls, value: object) -> float:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return 10.0
+        if not isinstance(value, (int, float, str)):
+            raise ValueError("ALERT_DELIVERY_TIMEOUT_SECONDS debe ser numérico.")
+        parsed = float(value)
+        if parsed <= 0:
+            raise ValueError("ALERT_DELIVERY_TIMEOUT_SECONDS debe ser mayor que 0.")
+        return parsed
+
     def validate_required(self) -> None:
         """Valida (fail-fast) que las variables de entorno requeridas existan.
 
@@ -171,6 +197,11 @@ class Settings(BaseSettings):
             return "text"
         return "text" if self.is_debug() else "json"
 
+    def get_qstash_url(self) -> str:
+        """Devuelve la URL base de Upstash QStash sin barra final."""
+        raw = (self.QSTASH_URL or "").strip().rstrip("/")
+        return raw if raw else "https://qstash.upstash.io"
+
 
 _TRACKED_ENV_KEYS: Tuple[str, ...] = tuple(Settings.model_fields.keys())
 _settings_cache: Optional[Tuple[Tuple[Optional[str], ...], Settings]] = None
@@ -219,6 +250,8 @@ class _ConfigMeta(type):
         "QSTASH_TOKEN": "QSTASH_TOKEN",
         "QSTASH_URL": "QSTASH_URL",
         "BACKEND_BASE_URL": "BACKEND_BASE_URL",
+        "QSTASH_PUBLISH_TIMEOUT_SECONDS": "QSTASH_PUBLISH_TIMEOUT_SECONDS",
+        "ALERT_DELIVERY_TIMEOUT_SECONDS": "ALERT_DELIVERY_TIMEOUT_SECONDS",
         "RESEND_API_KEY": "RESEND_API_KEY",
         "ALERT_EMAIL_FROM": "ALERT_EMAIL_FROM",
         "CORS_ORIGINS": "CORS_ORIGINS",
