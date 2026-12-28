@@ -1,9 +1,11 @@
 import asyncio
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from api.core.auth.rate_limit import enforce_write_rate_limit
+from api.core.auth.write_auth import verify_write_access
 from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import error_response
 from api.models.schemas import ErrorResponse
@@ -56,11 +58,24 @@ async def health_check():
     response_model=HealthCheckResponse,
     status_code=status.HTTP_200_OK,
     summary="Verificar disponibilidad de la API y base de datos (readiness)",
-    description="Readiness probe que valida conectividad real con la base de datos ejecutando SELECT 1 sin bloquear el event loop.",
+    description=(
+        "Readiness probe protegido que valida conectividad real con la base de datos "
+        "ejecutando SELECT 1 sin bloquear el event loop. Requiere firma válida de "
+        "Upstash QStash (`Upstash-Signature`) o `Authorization: Bearer <UPDATE_API_KEY>`."
+    ),
+    dependencies=[Depends(enforce_write_rate_limit), Depends(verify_write_access)],
     responses={
         200: {
             "model": HealthCheckResponse,
             "description": "La API y la base de datos están listas para recibir tráfico.",
+        },
+        401: {
+            "model": ErrorResponse,
+            "description": "No autorizado: se requiere firma QStash o Bearer token válido.",
+        },
+        429: {
+            "model": ErrorResponse,
+            "description": "Demasiadas peticiones. Intenta nuevamente más tarde.",
         },
         503: {
             "model": ErrorResponse,

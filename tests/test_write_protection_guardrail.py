@@ -17,6 +17,7 @@ from api.utils.constants.constants import Constants as c
 _WRITE_METHODS = {"PUT", "PATCH", "DELETE"}
 _ADMIN_PREFIX = f"{c.API_V1_STR}/admin/"
 _INTERNAL_PREFIX = f"{c.API_V1_STR}/internal/"
+_EXPLICIT_PROTECTED_PATHS = {"/health/ready"}
 
 
 def _collect_dependency_calls(dependant):
@@ -38,6 +39,7 @@ def _protected_api_routes():
             (methods & _WRITE_METHODS)
             or route.path.startswith(_ADMIN_PREFIX)
             or route.path.startswith(_INTERNAL_PREFIX)
+            or route.path in _EXPLICIT_PROTECTED_PATHS
         ):
             routes.append(route)
     return routes
@@ -83,6 +85,7 @@ def test_openapi_documents_security_schemes_and_401_429_responses():
         (f"{c.API_V1_STR}/admin/settings/{{topic}}/enabled", "patch"),
         (f"{c.API_V1_STR}/admin/settings/{{topic}}", "delete"),
         (f"{c.API_V1_STR}/internal/alerts/dispatch", "post"),
+        ("/health/ready", "get"),
     ]:
         operation = paths[path][method]
         assert operation.get("security") == [
