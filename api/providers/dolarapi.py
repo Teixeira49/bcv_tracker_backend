@@ -1,5 +1,5 @@
 """Proveedor de tasas agregadas del dólar desde DolarAPI (ve.dolarapi.com)."""
-from typing import Any, List
+from typing import Any, Dict, List
 
 from api.core.errors.exceptions import SourceEmptyError
 from api.models.bd_currency import Currency
@@ -8,15 +8,21 @@ from api.providers.base import BaseRateProvider, ProviderMetadata
 from api.services.dollar_endpoints import DollarEndpoints as endpoints
 from api.utils.constants.constants import Constants as c
 
+_MARKET_TYPE_BY_FUENTE: Dict[str, str] = {
+    "oficial": c.MARKET_TYPE_OFFICIAL,
+    "paralelo": c.MARKET_TYPE_PARALLEL,
+}
+
 
 class DolarApiProvider(BaseRateProvider):
-    """Consulta DolarAPI con fallback a ``compra``/``venta`` y variante dinámica."""
+    """Consulta DolarAPI con fallback a ``compra``/``venta`` y ``market_type`` explícito."""
 
     metadata = ProviderMetadata(
         market=MarketName.DOLARAPI,
         platform_name=c.DOLARAPI_NAME,
         logo_url=c.DOLARAPI_LOGO_URL,
-        country_code="VE",
+        country_code=c.DEFAULT_COUNTRY_CODE,
+        default_market_type=c.MARKET_TYPE_NA,
         has_source_date=False,
     )
 
@@ -30,14 +36,19 @@ class DolarApiProvider(BaseRateProvider):
                 value = sum(sides) / len(sides) if sides else None
             if value is None:
                 continue
-            name = entry.get("fuente") or entry.get("nombre") or "USD"
-            variant = (entry.get("fuente") or c.EMPTY_STRING).strip().lower() or c.VARIANT_NA
+            code = str(entry.get("moneda") or "USD").strip().upper() or "USD"
+            clean_name = c.CANONICAL_CURRENCY_NAMES.get(
+                code, str(entry.get("nombre") or code).strip()
+            )
+            fuente = str(entry.get("fuente") or c.EMPTY_STRING).strip().lower()
+            market_type = _MARKET_TYPE_BY_FUENTE.get(fuente, c.MARKET_TYPE_NA)
             currencies.append(
                 self.create_currency(
-                    entry.get("moneda") or "USD",
-                    name,
+                    code,
+                    clean_name,
                     float(value),
-                    variant=variant,
+                    variant=c.VARIANT_NA,
+                    market_type=market_type,
                 )
             )
         if not currencies:

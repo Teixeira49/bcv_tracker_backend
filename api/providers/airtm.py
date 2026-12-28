@@ -16,7 +16,8 @@ class AirtmProvider(BaseRateProvider):
         market=MarketName.AIRTM,
         platform_name=c.AIRTM_NAME,
         logo_url=c.AIRTM_LOGO_URL,
-        country_code="VE",
+        country_code=c.DEFAULT_COUNTRY_CODE,
+        default_market_type=c.MARKET_TYPE_PARALLEL,
         has_source_date=False,
     )
 
@@ -30,9 +31,22 @@ class AirtmProvider(BaseRateProvider):
         buy, sell = pair.get("addValue"), pair.get("withdrawValue")
         if buy is None or sell is None:
             raise SourceEmptyError(c.AIRTM_NAME)
+        usd_name = c.CANONICAL_CURRENCY_NAMES["USD"]
         return [
-            self.create_currency("USD", "Dolar-Buy", float(buy), variant=c.VARIANT_BUY),
-            self.create_currency("USD", "Dolar-Sell", float(sell), variant=c.VARIANT_SELL),
+            self.create_currency(
+                "USD",
+                usd_name,
+                float(buy),
+                variant=c.VARIANT_BUY,
+                market_type=c.MARKET_TYPE_PARALLEL,
+            ),
+            self.create_currency(
+                "USD",
+                usd_name,
+                float(sell),
+                variant=c.VARIANT_SELL,
+                market_type=c.MARKET_TYPE_PARALLEL,
+            ),
         ]
 
     async def fetch_raw(self) -> List[Currency]:

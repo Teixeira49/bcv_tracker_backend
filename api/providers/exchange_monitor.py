@@ -1,5 +1,5 @@
 """Proveedor de tasas de Exchange Monitor (scraping híbrido HTML + CSRF + JSON)."""
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import httpx
 from bs4 import BeautifulSoup
@@ -20,7 +20,8 @@ class ExchangeMonitorProvider(BaseRateProvider):
         market=MarketName.EXCHANGE_MONITOR,
         platform_name=c.EXCHANGE_MONITOR_NAME,
         logo_url=c.EXCHANGE_MONITOR_LOGO_URL,
-        country_code="VE",
+        country_code=c.DEFAULT_COUNTRY_CODE,
+        default_market_type=c.MARKET_TYPE_PARALLEL,
         has_source_date=True,
     )
 
@@ -64,13 +65,44 @@ class ExchangeMonitorProvider(BaseRateProvider):
             raise SourceEmptyError(c.EXCHANGE_MONITOR_NAME)
         return payload
 
-    def build_currency(self, item: Dict[str, Any]) -> Currency:
-        """Convierte una entrada del JSON de Exchange Monitor en ``Currency``."""
-        raw_id = item.get(c.EM_KEY_ID) or c.EMPTY_STRING
-        code = raw_id[len(c.EM_ID_PREFIX) :] if raw_id.startswith(c.EM_ID_PREFIX) else raw_id
-        name = item.get(c.EM_KEY_NAME_LARGE) or item.get(c.EM_KEY_NAME) or code
+    def build_currency(
+        self,
+        item: Dict[str, Any],
+        source_date: Optional[str] = None,
+    ) -> Currency:
+        """Convierte una entrada del JSON de Exchange Monitor en ``Currency`` (Opción A)."""
+        raw_id = str(item.get(c.EM_KEY_ID) or c.EMPTY_STRING)
         value = self.helper.formatCuValue(item.get(c.EM_KEY_RATE, "0"))
-        return self.create_currency(code, name, value)
+
+        if raw_id == c.EM_ID_OWN:
+            return self.create_currency(
+                "USD",
+                c.CANONICAL_CURRENCY_NAMES["USD"],
+                value,
+                variant=c.VARIANT_NA,
+                market_type=c.MARKET_TYPE_PARALLEL,
+                source_date=source_date,
+            )
+        if raw_id == c.EM_ID_AVERAGE:
+            return self.create_currency(
+                "USD",
+                c.CANONICAL_CURRENCY_NAMES["USD"],
+                value,
+                variant=c.VARIANT_AVERAGE,
+                market_type=c.MARKET_TYPE_PARALLEL,
+                source_date=source_date,
+            )
+
+        code = raw_id[len(c.EM_ID_PREFIX) :] if raw_id.startswith(c.EM_ID_PREFIX) else raw_id
+        name = str(item.get(c.EM_KEY_NAME_LARGE) or item.get(c.EM_KEY_NAME) or code)
+        return self.create_currency(
+            code,
+            name,
+            value,
+            variant=c.VARIANT_NA,
+            market_type=c.MARKET_TYPE_PARALLEL,
+            source_date=source_date,
+        )
 
     async def fetch_all(self) -> RawDatedRates:
         """Devuelve todas las entradas reportadas en vivo junto con la fecha."""
@@ -78,7 +110,8 @@ class ExchangeMonitorProvider(BaseRateProvider):
             payload = await self.fetch_payload()
             date_str = (payload.get(c.EM_KEY_SETTINGS) or {}).get(c.EM_KEY_DATE)
             currencies: List[Currency] = [
-                self.build_currency(item) for item in payload[c.EM_KEY_DATA]
+                self.build_currency(item, source_date=date_str)
+                for item in payload[c.EM_KEY_DATA]
             ]
             return {"date": date_str, "currencies": currencies}
 
@@ -89,7 +122,7 @@ class ExchangeMonitorProvider(BaseRateProvider):
             date_str = (payload.get(c.EM_KEY_SETTINGS) or {}).get(c.EM_KEY_DATE)
             wanted = {c.EM_ID_OWN, c.EM_ID_AVERAGE}
             currencies = [
-                self.build_currency(item)
+                self.build_currency(item, source_date=date_str)
                 for item in payload[c.EM_KEY_DATA]
                 if item.get(c.EM_KEY_ID) in wanted
             ]

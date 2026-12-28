@@ -248,9 +248,9 @@ async def test_airtm_and_dolarapi_providers_standalone():
         ]
     )
     dolarapi_res = await DolarApiProvider(client=dolarapi_client).fetch_raw()
-    assert [(cur.variant, cur.value) for cur in dolarapi_res] == [
-        ("oficial", 710.0),
-        ("paralelo", 860.0),
+    assert [(cur.variant, cur.market_type, cur.value) for cur in dolarapi_res] == [
+        (c.VARIANT_NA, c.MARKET_TYPE_OFFICIAL, 710.0),
+        (c.VARIANT_NA, c.MARKET_TYPE_PARALLEL, 860.0),
     ]
 
 
@@ -284,8 +284,15 @@ async def test_exchange_monitor_provider_uses_ephemeral_httpx_client_through_sel
     raw = await provider.fetch_raw()
     all_rates = await provider.fetch_all()
 
-    assert [cur.code for cur in raw["currencies"]] == ["em", "average"]
-    assert [cur.code for cur in all_rates["currencies"]] == ["em", "md", "average"]
+    assert [(cur.code, cur.variant) for cur in raw["currencies"]] == [
+        ("USD", c.VARIANT_NA),
+        ("USD", c.VARIANT_AVERAGE),
+    ]
+    assert [(cur.code, cur.variant) for cur in all_rates["currencies"]] == [
+        ("USD", c.VARIANT_NA),
+        ("md", c.VARIANT_NA),
+        ("USD", c.VARIANT_AVERAGE),
+    ]
     assert isinstance(captured_clients[0][1], httpx.AsyncClient)
     assert captured_clients[0][1] is captured_clients[1][1]
     assert captured_clients[1][2]["X-CSRF-Token"] == "tok-123"

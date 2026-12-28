@@ -23,18 +23,16 @@ SAVED = f"{c.API_V1_STR}/venezuela/saved-currencies"
 
 def test_update_persiste_okx_bitget_dolarapi_y_fecha_bcv(monkeypatch):
     monkeypatch.setattr(svc, "get_raw_bcv_currencies",
-                        AsyncMock(return_value={"date": "2026-07-09", "currencies": [svc.createCurrency("USD", "Dolar", 1.0, c.BCV_NAME)]}))
+                        AsyncMock(return_value={"date": "2026-07-09", "currencies": [svc.createCurrency("USD", "Dólar", 1.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL)]}))
     monkeypatch.setattr(svc, "get_raw_okx_currencies",
-                        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether-Buy", 2.0, c.OKX_NAME),
-                                                svc.createCurrency("USDT", "Tether-Sell", 3.0, c.OKX_NAME)]))
+                        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether", 2.0, c.OKX_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
+                                                svc.createCurrency("USDT", "Tether", 3.0, c.OKX_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL)]))
     monkeypatch.setattr(svc, "get_raw_bitget_currencies",
-                        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether-Buy", 4.0, c.BITGET_NAME)]))
+                        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether", 4.0, c.BITGET_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL)]))
     monkeypatch.setattr(svc, "get_raw_dolarapi_currencies",
-                        AsyncMock(return_value=[svc.createCurrency("USD", "Oficial", 5.0, c.DOLARAPI_NAME)]))
+                        AsyncMock(return_value=[svc.createCurrency("USD", "Dólar", 5.0, c.DOLARAPI_NAME, variant=c.VARIANT_NA, market_type=c.MARKET_TYPE_OFFICIAL)]))
     saved = AsyncMock(return_value={"message": "ok", "updated_count": 5})
     monkeypatch.setattr(svc, "save_currencies_to_db_async", saved)
-    save_date = AsyncMock()
-    monkeypatch.setattr(svc, "save_platform_date_async", save_date)
 
     # Body: BCV todas (en vivo), OKX/Bitget ambas (buy+sell), DolarAPI todas.
     r = client.put(UPDATE, json={"markets": {
@@ -46,8 +44,8 @@ def test_update_persiste_okx_bitget_dolarapi_y_fecha_bcv(monkeypatch):
     platforms = sorted({cur.platform for cur in stored})
     assert platforms == sorted([c.BCV_NAME, c.OKX_NAME, c.BITGET_NAME, c.DOLARAPI_NAME])
     assert len(stored) == 5  # 1 BCV + 2 OKX + 1 Bitget + 1 DolarAPI
-    # La fecha de plataforma de BCV (fuente tipo dict) se persistió
-    save_date.assert_awaited_once_with(c.BCV_NAME, "2026-07-09")
+    bcv_rows = [cur for cur in stored if cur.platform == c.BCV_NAME]
+    assert bcv_rows[0].source_date == "2026-07-09"
 
 
 def test_saved_currencies_selecciona_okx_bitget_dolarapi(monkeypatch):

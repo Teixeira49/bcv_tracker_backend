@@ -34,4 +34,3 @@ def test_market_helpers_and_selection_return_types():
     )
     assert get_type_hints(DollarService.update_from_selection)["return"] == Dict[str, Any]
     assert get_type_hints(DollarService.read_from_selection)["return"] == List[Dict[str, Any]]
-    assert get_type_hints(DollarService.save_platform_date_async)["return"] is type(None)

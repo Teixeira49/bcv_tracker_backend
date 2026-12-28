@@ -1,11 +1,17 @@
+"""Capa de acceso y persistencia en base de datos (SQLAlchemy 2.0)."""
+from dataclasses import dataclass, field
+import re
+from typing import Any, Dict, List, Optional, Set, Tuple
+from weakref import WeakKeyDictionary
+
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.engine import Connection, Engine
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
-from typing import List
 
 from api.core.config.config import get_settings
-from ..models.bd_currency import Base, Currency, PlatformDate
-from ..models.bd_setting import AppSetting  # noqa: F401 - registra la tabla en Base.metadata
+from api.models.bd_currency import Base, Country, Currency, CurrencyType, Platform
+from api.models.bd_setting import AppSetting  # noqa: F401 - registra la tabla en Base.metadata
 from api.utils.constants.constants import Constants
 from api.utils.helpers.helper import Helper
 
@@ -17,7 +23,66 @@ if not DATABASE_URL:
     raise ValueError("No DATABASE_URL environment variable set")
 
 
-def build_engine(database_url: str):
+SEED_CURRENCY_TYPES: Tuple[Tuple[str, str, str], ...] = (
+    ("VES", "Bolívar", Constants.ASSET_TYPE_FIAT),
+    ("USD", "Dólar", Constants.ASSET_TYPE_FIAT),
+    ("EUR", "Euro", Constants.ASSET_TYPE_FIAT),
+    ("CNY", "Yuan", Constants.ASSET_TYPE_FIAT),
+    ("TRY", "Lira", Constants.ASSET_TYPE_FIAT),
+    ("RUB", "Rublo", Constants.ASSET_TYPE_FIAT),
+    ("BTC", "Bitcoin", Constants.ASSET_TYPE_CRYPTO),
+    ("USDT", "Tether", Constants.ASSET_TYPE_STABLECOIN),
+    ("USDC", "USD Coin", Constants.ASSET_TYPE_STABLECOIN),
+)
+
+SEED_COUNTRIES: Tuple[Tuple[str, str, str, str], ...] = (
+    (
+        Constants.DEFAULT_COUNTRY_CODE,
+        Constants.DEFAULT_COUNTRY_NAME,
+        Constants.QUOTE_CURRENCY_CODE_VE,
+        Constants.DEFAULT_COUNTRY_TIMEZONE,
+    ),
+)
+
+SEED_PLATFORMS: Tuple[Tuple[str, str, str, str], ...] = (
+    (Constants.BCV_SLUG, Constants.BCV_NAME, Constants.BCV_PUBLIC_URL, Constants.BCV_LOGO_URL),
+    (Constants.YADIO_SLUG, Constants.YADIO_NAME, Constants.YADIO_PUBLIC_URL, Constants.YADIO_LOGO_URL),
+    (Constants.BINANCE_SLUG, Constants.BINANCE_NAME, Constants.BINANCE_PUBLIC_URL, Constants.BINANCE_LOGO_URL),
+    (Constants.BYBIT_SLUG, Constants.BYBIT_NAME, Constants.BYBIT_PUBLIC_URL, Constants.BYBIT_LOGO_URL),
+    (Constants.OKX_SLUG, Constants.OKX_NAME, Constants.OKX_PUBLIC_URL, Constants.OKX_LOGO_URL),
+    (Constants.BITGET_SLUG, Constants.BITGET_NAME, Constants.BITGET_PUBLIC_URL, Constants.BITGET_LOGO_URL),
+    (Constants.AIRTM_SLUG, Constants.AIRTM_NAME, Constants.AIRTM_PUBLIC_URL, Constants.AIRTM_LOGO_URL),
+    (Constants.DOLARAPI_SLUG, Constants.DOLARAPI_NAME, Constants.DOLARAPI_PUBLIC_URL, Constants.DOLARAPI_LOGO_URL),
+    (
+        Constants.EXCHANGE_MONITOR_SLUG,
+        Constants.EXCHANGE_MONITOR_NAME,
+        Constants.EXCHANGE_MONITOR_PUBLIC_URL,
+        Constants.EXCHANGE_MONITOR_LOGO_URL,
+    ),
+)
+
+
+@dataclass
+class CatalogCache:
+    """Índices en memoria de catálogos de referencia por engine."""
+
+    currency_ids: Dict[str, int] = field(default_factory=dict)
+    platform_ids: Dict[str, int] = field(default_factory=dict)
+    country_codes: Set[str] = field(default_factory=set)
+
+
+_CATALOG_CACHE: "WeakKeyDictionary[Engine, CatalogCache]" = WeakKeyDictionary()
+
+
+def clear_catalog_cache(target_engine: Optional[Engine] = None) -> None:
+    """Limpia la caché de catálogos (completa o de un engine específico)."""
+    if target_engine is None:
+        _CATALOG_CACHE.clear()
+    else:
+        _CATALOG_CACHE.pop(target_engine, None)
+
+
+def build_engine(database_url: str) -> Engine:
     """Construye el engine de SQLAlchemy adaptado al entorno de ejecución.
 
     - **PostgreSQL (producción / Vercel serverless):** usa ``pool_pre_ping=True``
@@ -39,8 +104,207 @@ def build_engine(database_url: str):
 engine = build_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-def init_db():
-    """Crea las tablas si no existen.
+
+def _resolve_engine(session: Session) -> Optional[Engine]:
+    """Obtiene el ``Engine`` asociado a una sesión si existe."""
+    try:
+        bind = session.get_bind()
+    except Exception:
+        return None
+    if isinstance(bind, Connection):
+        return bind.engine
+    if isinstance(bind, Engine):
+        return bind
+    return None
+
+
+def _slugify(value: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
+    return slug or "unknown"
+
+
+def _infer_asset_type(code: str) -> str:
+    if code in ("USDT", "USDC"):
+        return Constants.ASSET_TYPE_STABLECOIN
+    if code == "BTC":
+        return Constants.ASSET_TYPE_CRYPTO
+    return Constants.ASSET_TYPE_FIAT
+
+
+def ensure_reference_catalog(session: Session) -> CatalogCache:
+    """Siembra idempotentemente ``currency_types``, ``countries`` y ``platforms``.
+
+    Devuelve los mapas de IDs y los cachea por ``Engine`` en proceso para evitar
+    consultas repetidas en cada escritura (manteniendo O(1) queries en batch).
+    """
+    now = Helper().getZoneTime()
+    cache = CatalogCache()
+
+    existing_ct = {row.code: row.id for row in session.query(CurrencyType).all()}
+    for code, name, asset_type in SEED_CURRENCY_TYPES:
+        if code not in existing_ct:
+            ct = CurrencyType(
+                code=code,
+                name=name,
+                asset_type=asset_type,
+                icon_url=None,
+                createDate=now,
+                updateDate=now,
+            )
+            session.add(ct)
+            session.flush()
+            existing_ct[code] = ct.id
+    cache.currency_ids.update(existing_ct)
+
+    existing_countries = {row.code for row in session.query(Country.code).all()}
+    for code, name, quote_code, tz in SEED_COUNTRIES:
+        if code not in existing_countries:
+            country = Country(
+                code=code,
+                name=name,
+                quote_currency_id=cache.currency_ids[quote_code],
+                timezone=tz,
+                flag_url=None,
+                createDate=now,
+                updateDate=now,
+            )
+            session.add(country)
+            session.flush()
+            existing_countries.add(code)
+    cache.country_codes.update(existing_countries)
+
+    existing_platforms = {row.name: row.id for row in session.query(Platform).all()}
+    for slug, name, url, logo_url in SEED_PLATFORMS:
+        if name not in existing_platforms:
+            platform = Platform(
+                slug=slug,
+                name=name,
+                url=url,
+                logo_url=logo_url,
+                is_active=True,
+                createDate=now,
+                updateDate=now,
+            )
+            session.add(platform)
+            session.flush()
+            existing_platforms[name] = platform.id
+    cache.platform_ids.update(existing_platforms)
+
+    session.flush()
+
+    target_engine = _resolve_engine(session)
+    if target_engine is not None:
+        _CATALOG_CACHE[target_engine] = cache
+    return cache
+
+
+def _get_or_ensure_catalog(session: Session) -> CatalogCache:
+    """Devuelve la caché de catálogos del engine activo o la siembra una sola vez."""
+    target_engine = _resolve_engine(session)
+    if target_engine is not None:
+        cached = _CATALOG_CACHE.get(target_engine)
+        if cached is not None:
+            return cached
+    return ensure_reference_catalog(session)
+
+
+def _ensure_currency_type_id(
+    session: Session,
+    catalog: CatalogCache,
+    code: str,
+    name: str,
+    asset_type: Optional[str],
+    now: Any,
+) -> int:
+    existing = catalog.currency_ids.get(code)
+    if existing is not None:
+        return existing
+    row = session.query(CurrencyType).filter(CurrencyType.code == code).first()
+    if row is None:
+        clean_name = name.strip() or Constants.CANONICAL_CURRENCY_NAMES.get(code, code)
+        row = CurrencyType(
+            code=code,
+            name=clean_name,
+            asset_type=asset_type or _infer_asset_type(code),
+            icon_url=None,
+            createDate=now,
+            updateDate=now,
+        )
+        session.add(row)
+        session.flush()
+    catalog.currency_ids[code] = row.id
+    return row.id
+
+
+def _ensure_platform_id(
+    session: Session,
+    catalog: CatalogCache,
+    platform_name: str,
+    now: Any,
+) -> int:
+    existing = catalog.platform_ids.get(platform_name)
+    if existing is not None:
+        return existing
+    row = session.query(Platform).filter(Platform.name == platform_name).first()
+    if row is None:
+        base_slug = _slugify(platform_name)
+        slug = base_slug
+        suffix = 1
+        while session.query(Platform.id).filter(Platform.slug == slug).first() is not None:
+            suffix += 1
+            slug = f"{base_slug}-{suffix}"
+        row = Platform(
+            slug=slug,
+            name=platform_name,
+            url=None,
+            logo_url=None,
+            is_active=True,
+            createDate=now,
+            updateDate=now,
+        )
+        session.add(row)
+        session.flush()
+    catalog.platform_ids[platform_name] = row.id
+    return row.id
+
+
+def _ensure_country_code(
+    session: Session,
+    catalog: CatalogCache,
+    country_code: str,
+    now: Any,
+) -> str:
+    if country_code in catalog.country_codes:
+        return country_code
+    row = session.query(Country).filter(Country.code == country_code).first()
+    if row is None:
+        quote_id = catalog.currency_ids.get(Constants.QUOTE_CURRENCY_CODE_VE)
+        if quote_id is None:
+            quote_id = _ensure_currency_type_id(
+                session,
+                catalog,
+                Constants.QUOTE_CURRENCY_CODE_VE,
+                Constants.CANONICAL_CURRENCY_NAMES[Constants.QUOTE_CURRENCY_CODE_VE],
+                Constants.ASSET_TYPE_FIAT,
+                now,
+            )
+        row = Country(
+            code=country_code,
+            name=country_code,
+            quote_currency_id=quote_id,
+            timezone=Constants.DEFAULT_COUNTRY_TIMEZONE,
+            flag_url=None,
+            createDate=now,
+            updateDate=now,
+        )
+        session.add(row)
+        session.flush()
+    catalog.country_codes.add(country_code)
+    return country_code
+
+
+def init_db() -> None:
+    """Crea las tablas si no existen y siembra los catálogos de referencia.
 
     Se invoca UNA sola vez en el arranque de la app (evento ``lifespan`` de
     ``api/main.py``), no por request. El esquema versionado lo gobierna Alembic
@@ -48,6 +312,16 @@ def init_db():
     de que las tablas existan en entornos efímeros (serverless / cold start).
     """
     Base.metadata.create_all(bind=engine)
+    clear_catalog_cache(engine)
+    session = SessionLocal()
+    try:
+        ensure_reference_catalog(session)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
 
 
 def check_db_ready() -> bool:
@@ -59,142 +333,119 @@ def check_db_ready() -> bool:
     finally:
         session.close()
 
+
 def _variant_of(currency: Currency) -> str:
-    """Variante efectiva de una moneda entrante, con el centinela aplicado.
+    """Variante efectiva de una moneda entrante, con el centinela aplicado."""
+    return str(currency.variant or Constants.VARIANT_NA)
 
-    El default ``'na'`` de la columna solo se materializa al insertar, así que una
-    ``Currency`` construida sin variante la trae en ``None`` mientras vive en
-    memoria. Sin normalizar, esa moneda buscaría la clave ``(code, platform, None)``
-    y no encontraría su fila —guardada con ``'na'``—, intentaría insertar y
-    chocaría contra el UNIQUE. Se normaliza en un solo punto para que la búsqueda
-    y la inserción usen exactamente el mismo valor.
-    """
-    return currency.variant or Constants.VARIANT_NA
 
-def save_currencies_to_db(currencies: List[Currency]):
+def _market_type_of(currency: Currency) -> str:
+    """Tipo de mercado efectivo de una moneda entrante, con el centinela aplicado."""
+    return str(currency.market_type or Constants.MARKET_TYPE_NA)
+
+
+def save_currencies_to_db(currencies: List[Currency]) -> None:
     """Persiste (upsert) una lista de monedas y calcula su variación (ROC).
 
-    Por cada moneda busca el registro existente con la misma clave de negocio
-    ``(code, platform, variant)``: si existe, lo actualiza y calcula el cambio
-    porcentual respecto al valor previo; si no, inserta un registro nuevo con
-    ``change = 0.0``. Toda la operación es transaccional (``commit`` al final,
-    ``rollback`` ante error).
-
-    La variante forma parte de la clave desde #73. Antes la clave era solo
-    ``(code, platform)``, y como las fuentes que publican varias series por
-    moneda (compra/venta en los P2P, oficial/paralelo en DolarAPI) las envían en
-    el mismo lote, la segunda escritura pisaba a la primera: quedaba una sola
-    fila con el último valor y un ROC que era en realidad el spread entre series.
+    Clave de negocio de 5 ejes:
+    ``(country_code, currency_id, platform_id, variant, market_type)``.
 
     :param currencies: monedas a guardar o actualizar.
     """
+    if not currencies:
+        return
+
     session = SessionLocal()
     try:
-        now = Helper().getZoneTime()
+        helper = Helper()
+        now = helper.getZoneTime()
+        catalog = _get_or_ensure_catalog(session)
 
-        # Precarga en UNA sola consulta las filas existentes de los (code, platform)
-        # del lote, en lugar de un SELECT por moneda (patrón N+1). El número de
-        # queries de lectura es constante e independiente de la cantidad de monedas.
-        # La sesión usa autoflush=False, así que —igual que antes— ninguna
-        # inserción/actualización del lote es visible dentro del propio bucle.
-        codes = {cur.code for cur in currencies}
-        platforms = {cur.platform for cur in currencies}
-        existing_by_key = {}
-        if codes and platforms:
+        resolved: List[Tuple[Currency, Tuple[str, int, int, str, str]]] = []
+        for cur in currencies:
+            country_code = _ensure_country_code(
+                session,
+                catalog,
+                (cur.country_code or Constants.DEFAULT_COUNTRY_CODE).strip().upper(),
+                now,
+            )
+            currency_id = cur.currency_id
+            if currency_id is None:
+                code = (cur.code or "").strip().upper()
+                currency_id = _ensure_currency_type_id(
+                    session, catalog, code, cur.name, cur.asset_type, now
+                )
+            platform_id = cur.platform_id
+            if platform_id is None:
+                platform_name = (cur.platform or Constants.BCV_NAME).strip()
+                platform_id = _ensure_platform_id(session, catalog, platform_name, now)
+
+            key = (
+                country_code,
+                int(currency_id),
+                int(platform_id),
+                _variant_of(cur),
+                _market_type_of(cur),
+            )
+            resolved.append((cur, key))
+
+        country_codes = {k[0] for _, k in resolved}
+        currency_ids = {k[1] for _, k in resolved}
+        platform_ids = {k[2] for _, k in resolved}
+
+        existing_by_key: Dict[Tuple[str, int, int, str, str], Currency] = {}
+        if country_codes and currency_ids and platform_ids:
             existing_rows = (
                 session.query(Currency)
-                .filter(Currency.code.in_(codes), Currency.platform.in_(platforms))
+                .filter(
+                    Currency.country_code.in_(country_codes),
+                    Currency.currency_id.in_(currency_ids),
+                    Currency.platform_id.in_(platform_ids),
+                )
                 .order_by(Currency.id.asc())
                 .all()
             )
             for row in existing_rows:
-                key = (row.code, row.platform, row.variant)
-                # La clave incluye la variante, así que cada serie (compra, venta,
-                # oficial, ...) mapea a su propia fila y ya no compiten por una
-                # sola. El UNIQUE de la tabla hace que no pueda haber más de una
-                # fila por clave; el `if` se conserva como red defensiva y, si
-                # aun así hubiera duplicados, gana la de `id` más bajo.
-                if key not in existing_by_key:
-                    existing_by_key[key] = row
+                row_key = (
+                    row.country_code,
+                    row.currency_id,
+                    row.platform_id,
+                    row.variant,
+                    row.market_type,
+                )
+                if row_key not in existing_by_key:
+                    existing_by_key[row_key] = row
 
-        for cur in currencies:
-            # Registro existente con la misma clave de negocio (precargado).
-            existing_row = existing_by_key.get((cur.code, cur.platform, _variant_of(cur)))
-
-            # actualizar o crear el registro "todayData == True"
-            if existing_row:
-                # Si existe un registro con el mismo código y todayData, actualízalo
-                # Calculamos el indicador de variacion % (ROC) con el helper único.
-                cur.change = Helper().rate_of_change(existing_row.value, cur.value)
-
-                existing_row.name = cur.name
-                existing_row.value = cur.value
-                existing_row.change = cur.change
+        for cur, key in resolved:
+            existing_row = existing_by_key.get(key)
+            if existing_row is not None:
+                cur.change = helper.rate_of_change(existing_row.value, cur.value)
+                existing_row.value = float(cur.value)
+                existing_row.change = float(cur.change)
+                if cur.source_date is not None:
+                    existing_row.source_date = cur.source_date
                 existing_row.updateDate = now
-            # actualizar o crear el registro "todayData == False"
             else:
-                # Si no existe un registro con el mismo código y todayData, crea uno nuevo
                 cur.change = 0.0
+                country_code, currency_id, platform_id, variant, market_type = key
                 new_currency = Currency(
-                    code=cur.code,
-                    name=cur.name,
-                    platform=cur.platform,
-                    variant=_variant_of(cur),
-                    value=cur.value,
-                    change=cur.change,
+                    country_code=country_code,
+                    currency_id=currency_id,
+                    platform_id=platform_id,
+                    variant=variant,
+                    market_type=market_type,
+                    value=float(cur.value),
+                    change=float(cur.change),
+                    source_date=cur.source_date,
                     createDate=now,
                     updateDate=now,
                 )
                 session.add(new_currency)
+                existing_by_key[key] = new_currency
 
         session.commit()
     except Exception:
         session.rollback()
         raise
-    finally:
-        session.close()
-
-def save_platform_date(platform: str, date_value: str):
-    """Guarda (upsert) la fecha de última actualización de una plataforma.
-
-    :param platform: nombre de la plataforma (p. ej. ``"Banco Central de Venezuela"``).
-    :param date_value: fecha reportada por la fuente, como texto.
-    """
-    session = SessionLocal()
-    try:
-        now = Helper().getZoneTime()
-        existing_row = session.query(PlatformDate).filter(PlatformDate.platform == platform).first()
-
-        if existing_row:
-            existing_row.date = date_value
-            existing_row.updateDate = now
-        else:
-            new_entry = PlatformDate(
-                platform=platform,
-                date=date_value,
-                createDate=now,
-                updateDate=now
-            )
-            session.add(new_entry)
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
-
-def get_platform_date(platform: str) -> str:
-    """Devuelve la fecha almacenada de una plataforma, o ``None`` si no existe.
-
-    :param platform: nombre de la plataforma a consultar.
-    :return: la fecha guardada como texto, o ``None`` si no hay registro o
-        falla la lectura.
-    """
-    session = SessionLocal()
-    try:
-        row = session.query(PlatformDate).filter(PlatformDate.platform == platform).first()
-        return row.date if row else None
-    except Exception:
-        return None
     finally:
         session.close()

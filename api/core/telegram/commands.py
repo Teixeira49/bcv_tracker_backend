@@ -86,8 +86,11 @@ _VARIANT_LABELS: Dict[str, str] = {
     "buy": "Compra",
     "sell": "Venta",
     "average": "Promedio",
-    "oficial": "Oficial",
-    "paralelo": "Paralelo",
+}
+
+_MARKET_TYPE_LABELS: Dict[str, str] = {
+    "official": "Oficial",
+    "parallel": "Paralelo",
 }
 
 _VALID_MARKETS_INLINE = ", ".join(f"<code>{name}</code>" for name in VALID_MARKET_NAMES)
@@ -232,11 +235,23 @@ def _format_variant(variant: Optional[str]) -> str:
     return _VARIANT_LABELS.get(key, key)
 
 
+def _format_market_type(market_type: Optional[str]) -> str:
+    """Traduce el eje de mercado (``official``/``parallel``) a una etiqueta legible."""
+    if not market_type:
+        return ""
+    key = str(market_type).strip().lower()
+    if key in ("", "na"):
+        return ""
+    return _MARKET_TYPE_LABELS.get(key, key)
+
+
 def _format_rate_line(row: dict) -> str:
     """Formatea una fila de tasa individual en HTML seguro y fácil de copiar."""
     code = str(row.get("code") or "").strip().upper() or "N/A"
     variant_label = _format_variant(row.get("variant"))
-    label = f"{code} ({variant_label})" if variant_label else code
+    market_label = _format_market_type(row.get("market_type"))
+    qualifier = variant_label or market_label
+    label = f"{code} ({qualifier})" if qualifier else code
 
     value = row.get("value")
     if isinstance(value, (int, float)) and not isinstance(value, bool):

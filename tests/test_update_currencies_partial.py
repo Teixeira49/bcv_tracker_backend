@@ -17,7 +17,7 @@ UPDATE = f"{c.API_V1_STR}/venezuela/update-currencies"
 
 def test_partial_failure_returns_207_and_persists_successful_markets(monkeypatch):
     """Si una fuente falla y otra responde, persiste la exitosa y devuelve 207."""
-    bcv_currency = svc.createCurrency("USD", "Dolar", 50.0, c.BCV_NAME)
+    bcv_currency = svc.createCurrency("USD", "Dólar", 50.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL)
     monkeypatch.setattr(
         svc,
         "get_raw_bcv_currencies",
@@ -27,8 +27,6 @@ def test_partial_failure_returns_207_and_persists_successful_markets(monkeypatch
     monkeypatch.setattr(svc, "get_raw_airtm_currencies", airtm_mock)
     save_mock = AsyncMock(return_value={"message": "ok", "updated_count": 1})
     monkeypatch.setattr(svc, "save_currencies_to_db_async", save_mock)
-    save_date_mock = AsyncMock()
-    monkeypatch.setattr(svc, "save_platform_date_async", save_date_mock)
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
 
     resp = client.put(UPDATE, json={"markets": {"bcv": "todas", "airtm": "todas"}})
@@ -43,7 +41,7 @@ def test_partial_failure_returns_207_and_persists_successful_markets(monkeypatch
     assert data["failed_markets"][0]["market"] == "airtm"
     assert c.AIRTM_NAME in data["failed_markets"][0]["error"]
     save_mock.assert_awaited_once_with([bcv_currency])
-    save_date_mock.assert_awaited_once_with(c.BCV_NAME, "2026-12-26")
+    assert bcv_currency.source_date == "2026-12-26"
     # 1 intento inicial + 1 reintento interno
     assert airtm_mock.await_count == 1 + c.SOURCE_MAX_RETRIES
 
@@ -108,7 +106,6 @@ def test_unhandled_internal_exception_is_sanitized_in_207(monkeypatch):
         "save_currencies_to_db_async",
         AsyncMock(return_value={"message": "ok", "updated_count": 1}),
     )
-    monkeypatch.setattr(svc, "save_platform_date_async", AsyncMock())
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
 
     resp = client.put(UPDATE, json={"markets": {"bcv": "todas", "airtm": "todas"}})

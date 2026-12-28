@@ -93,17 +93,17 @@ def test_shared_cache_between_bcv_and_all_currencies(monkeypatch):
     monkeypatch.setattr(
         svc,
         "get_raw_bybit_currencies",
-        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether-Buy", 61.0, c.BYBIT_NAME)]),
+        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether", 61.0, c.BYBIT_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL)]),
     )
     monkeypatch.setattr(
         svc,
         "getCurrenciesByExchangeMonitor",
-        AsyncMock(return_value={"date": None, "currencies": [_cur_dict("em", c.EXCHANGE_MONITOR_NAME, 62.0)]}),
+        AsyncMock(return_value={"date": None, "currencies": [_cur_dict("USD", c.EXCHANGE_MONITOR_NAME, 62.0)]}),
     )
     monkeypatch.setattr(
         svc,
         "get_raw_binance_currencies",
-        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether-Buy", 63.0, c.BINANCE_NAME)]),
+        AsyncMock(return_value=[svc.createCurrency("USDT", "Tether", 63.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL)]),
     )
 
     assert client.get(f"{V1}/bcv").status_code == 200

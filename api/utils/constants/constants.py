@@ -178,59 +178,111 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     SOURCE_EMPTY_MSG = 'La fuente {source} no devolvió ofertas disponibles.'
 
-    # --- Variante de la cotización (issue #73) --------------------------------
+    # --- Variante, mercado y taxonomía de cotización (issues #73 y #74) -----
     # Una misma moneda de una misma plataforma puede cotizar en varias series a
-    # la vez: los P2P publican compra y venta, y DolarAPI publica el oficial y el
-    # paralelo. Antes eso se codificaba dentro del ``name`` ("Tether-Buy"), que
-    # no formaba parte de la clave de negocio, así que las series se pisaban
-    # entre sí al persistir. La variante es ahora una columna propia y entra en
-    # la identidad de la fila: ``(code, platform, variant)``.
-    #
-    # ``VARIANT_NA`` es el valor por defecto (fuente de una sola serie por
-    # moneda: BCV, Yadio, Exchange Monitor). Es un centinela NO nulo a propósito:
-    # tanto PostgreSQL como SQLite tratan los NULL como distintos entre sí en un
-    # índice único, así que una columna nullable no impediría los duplicados.
+    # la vez (compra/venta en los P2P y Airtm, promedio en modos averaged / EM).
+    # ``VARIANT_NA`` es un centinela NO nulo: tanto PostgreSQL como SQLite
+    # tratan los NULL como distintos entre sí en un índice único, así que una
+    # columna nullable no impediría duplicados en la clave de negocio
+    # ``(country_code, currency_id, platform_id, variant, market_type)``.
     VARIANT_NA = 'na'
 
     VARIANT_BUY = 'buy'
 
     VARIANT_SELL = 'sell'
 
-    # Serie promedio (modo ``average``): un solo valor por activo, distinto de
-    # las series de compra y venta que lo originan.
     VARIANT_AVERAGE = 'average'
 
-    # Series de DolarAPI: no son lados de un libro, son dos mercados distintos
-    # publicados bajo el mismo código de moneda (USD).
-    VARIANT_OFICIAL = 'oficial'
+    # Eje de mercado (separado del lado/variante). En BD usa centinela 'na'
+    # para proteger el UNIQUE; en JSON se serializa como null cuando es 'na'.
+    MARKET_TYPE_NA = 'na'
 
-    VARIANT_PARALELO = 'paralelo'
+    MARKET_TYPE_OFFICIAL = 'official'
+
+    MARKET_TYPE_PARALLEL = 'parallel'
+
+    # Taxonomía de tipos de activo en currency_types.
+    ASSET_TYPE_FIAT = 'fiat'
+
+    ASSET_TYPE_STABLECOIN = 'stablecoin'
+
+    ASSET_TYPE_CRYPTO = 'crypto'
+
+    # País por defecto (ISO-3166 alpha-2).
+    DEFAULT_COUNTRY_CODE = 'VE'
+
+    DEFAULT_COUNTRY_NAME = 'Venezuela'
+
+    DEFAULT_COUNTRY_TIMEZONE = 'America/Caracas'
+
+    QUOTE_CURRENCY_CODE_VE = 'VES'
+
+    # Nombres canónicos limpios por código de moneda (Opción A, sin sufijos).
+    CANONICAL_CURRENCY_NAMES = {
+        'VES': 'Bolívar',
+        'USD': 'Dólar',
+        'EUR': 'Euro',
+        'CNY': 'Yuan',
+        'TRY': 'Lira',
+        'RUB': 'Rublo',
+        'BTC': 'Bitcoin',
+        'USDT': 'Tether',
+        'USDC': 'USD Coin',
+    }
 
     BCV_NAME = 'Banco Central de Venezuela'
+
+    BCV_SLUG = 'bcv'
+
+    BCV_PUBLIC_URL = 'https://www.bcv.org.ve'
     
     BCV_LOGO_URL = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSOo4msUmPyGaYEjUT2wXmHvhFTAmM-5k9NbQ&s'
 
     YADIO_NAME = 'Yadio.io'
 
+    YADIO_SLUG = 'yadio'
+
+    YADIO_PUBLIC_URL = 'https://yadio.io'
+
     YADIO_LOGO_URL = 'https://yadio.io/social/logo_sq.png'
 
     BINANCE_NAME = 'Binance'
+
+    BINANCE_SLUG = 'binance'
+
+    BINANCE_PUBLIC_URL = 'https://p2p.binance.com'
 
     BINANCE_LOGO_URL = 'https://public.bnbstatic.com/20190405/eb2349c3-b2f8-4a93-a286-8f86a62ea9d8.png'
 
     BYBIT_NAME = 'Bybit'
 
+    BYBIT_SLUG = 'bybit'
+
+    BYBIT_PUBLIC_URL = 'https://www.bybit.com'
+
     BYBIT_LOGO_URL = 'https://s2.coinmarketcap.com/static/img/exchanges/128x128/521.png'
 
     OKX_NAME = 'OKX'
+
+    OKX_SLUG = 'okx'
+
+    OKX_PUBLIC_URL = 'https://www.okx.com'
 
     OKX_LOGO_URL = 'https://s2.coinmarketcap.com/static/img/exchanges/128x128/294.png'
 
     AIRTM_NAME = 'Airtm'
 
+    AIRTM_SLUG = 'airtm'
+
+    AIRTM_PUBLIC_URL = 'https://www.airtm.com'
+
     AIRTM_LOGO_URL = 'https://www.google.com/s2/favicons?domain=airtm.com&sz=128'
 
     BITGET_NAME = 'Bitget'
+
+    BITGET_SLUG = 'bitget'
+
+    BITGET_PUBLIC_URL = 'https://www.bitget.com'
 
     BITGET_LOGO_URL = 'https://s2.coinmarketcap.com/static/img/exchanges/128x128/513.png'
 
@@ -246,9 +298,17 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     DOLARAPI_NAME = 'DolarAPI'
 
+    DOLARAPI_SLUG = 'dolarapi'
+
+    DOLARAPI_PUBLIC_URL = 'https://dolarapi.com'
+
     DOLARAPI_LOGO_URL = 'https://www.google.com/s2/favicons?domain=dolarapi.com&sz=128'
 
     EXCHANGE_MONITOR_NAME = 'Exchange Monitor'
+
+    EXCHANGE_MONITOR_SLUG = 'exchange-monitor'
+
+    EXCHANGE_MONITOR_PUBLIC_URL = 'https://exchangemonitor.net'
 
     EXCHANGE_MONITOR_LOGO_URL = 'https://exchangemonitor.net/assets/img/logo.png'
 
@@ -269,21 +329,14 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
     EM_TIMEZONE_KEY = 'timezone'
 
     # Los ids del sitio vienen prefijados por país (ej. "ve-em"). Persistimos
-    # solo el valor propio del sitio (EM) y el promedio estimado; el resto de
-    # mercados se exponen solo en vivo.
+    # solo el valor propio del sitio (ve-em -> USD variant='na') y el promedio
+    # estimado (ve-average -> USD variant='average'); el resto de mercados se
+    # exponen solo en vivo.
     EM_ID_PREFIX = 've-'
 
     EM_ID_OWN = 've-em'
 
     EM_ID_AVERAGE = 've-average'
-
-    # Códigos persistidos de las dos entradas propias de Exchange Monitor (el id
-    # sin el prefijo de país). Se usan para filtrarlas de forma independiente en
-    # saved-currencies: EM_CODE_OWN → "Exchange Monitor", EM_CODE_AVERAGE →
-    # "Monitor Dólar".
-    EM_CODE_OWN = 'em'
-
-    EM_CODE_AVERAGE = 'average'
 
     # Claves del payload JSON de Exchange Monitor.
     EM_KEY_SUCCESS = 'success'

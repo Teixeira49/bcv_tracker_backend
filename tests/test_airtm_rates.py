@@ -68,9 +68,11 @@ async def test_airtm_averaged_promedia_buy_y_sell():
 
     assert len(averaged) == 1
     assert averaged[0].code == "USD"
-    assert averaged[0].name == "Dolar"
+    assert averaged[0].name == "Dólar"
     assert averaged[0].value == (842.41 + 800.02) / 2
     assert averaged[0].platform == c.AIRTM_NAME
+    assert averaged[0].variant == c.VARIANT_AVERAGE
+    assert averaged[0].market_type == c.MARKET_TYPE_PARALLEL
 
 
 @pytest.mark.asyncio

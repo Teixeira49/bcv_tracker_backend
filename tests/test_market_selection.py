@@ -77,17 +77,16 @@ async def test_average_mode_averages_by_asset(monkeypatch):
 async def test_update_persists_only_active_live_markets(monkeypatch):
     service = DollarService()
     monkeypatch.setattr(service, "get_raw_bcv_currencies",
-                        AsyncMock(return_value={"date": "2026-07-24", "currencies": [service.createCurrency("USD", "Dolar", 1.0, c.BCV_NAME)]}))
+                        AsyncMock(return_value={"date": "2026-07-24", "currencies": [service.createCurrency("USD", "Dólar", 1.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL)]}))
     saved = AsyncMock(return_value={"message": "ok", "updated_count": 1})
     monkeypatch.setattr(service, "save_currencies_to_db_async", saved)
-    save_date = AsyncMock()
-    monkeypatch.setattr(service, "save_platform_date_async", save_date)
 
     sel = MarketSelection(markets={"bcv": "todas", "yadio": "off"})
     result = await service.update_from_selection(sel)
 
     assert result["updated_count"] == 1
-    save_date.assert_awaited_once_with(c.BCV_NAME, "2026-07-24")
+    persisted = saved.call_args[0][0]
+    assert persisted[0].source_date == "2026-07-24"
 
 
 @pytest.mark.asyncio

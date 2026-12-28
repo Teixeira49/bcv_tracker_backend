@@ -24,7 +24,8 @@ class OkxProvider(BaseRateProvider):
         market=MarketName.OKX,
         platform_name=c.OKX_NAME,
         logo_url=c.OKX_LOGO_URL,
-        country_code="VE",
+        country_code=c.DEFAULT_COUNTRY_CODE,
+        default_market_type=c.MARKET_TYPE_PARALLEL,
         has_source_date=False,
     )
 
@@ -59,11 +60,14 @@ class OkxProvider(BaseRateProvider):
                 raise SourceEmptyError(c.OKX_NAME)
             average = sum(prices) / len(prices)
 
+            clean_asset = asset.strip().upper()
+            clean_name = c.CANONICAL_CURRENCY_NAMES.get(clean_asset, clean_asset)
             return self.create_currency(
-                asset,
-                "{}-{}".format("Tether" if asset == "USDT" else "USD Coin", trade_type),
+                clean_asset,
+                clean_name,
                 average,
                 variant=VARIANT_BY_TRADE_TYPE[trade_type],
+                market_type=c.MARKET_TYPE_PARALLEL,
             )
 
     async def fetch_raw(

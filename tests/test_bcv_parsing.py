@@ -32,9 +32,11 @@ async def test_getCurrenciesByBCV_parses_date_and_all_currencies():
     # Valor con coma decimal y ceros de relleno -> float limpio.
     assert by_code["USD"]["value"] == 782.74
     assert by_code["EUR"]["value"] == 850.12
-    # El nombre proviene del atributo id del bloque (capitalizado por createCurrency).
-    assert by_code["USD"]["name"] == "Dolar"
+    # El nombre limpio canónico por código (Opción A).
+    assert by_code["USD"]["name"] == "Dólar"
     assert by_code["EUR"]["name"] == "Euro"
+    assert by_code["USD"]["market_type"] == c.MARKET_TYPE_OFFICIAL
+    assert by_code["USD"]["source_date"] == "2026-07-24T00:00:00-04:00"
     # Todas quedan atribuidas al BCV con su logo.
     assert all(item["platform"] == c.BCV_NAME for item in result["currencies"])
     assert all(item["platform_img"] == c.BCV_LOGO_URL for item in result["currencies"])

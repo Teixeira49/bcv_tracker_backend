@@ -8,6 +8,7 @@ import asyncio
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union, cast
 
 import httpx
+from sqlalchemy.orm import contains_eager, joinedload
 
 from api.core.cache.ttl_cache import RateCacheStore, live_rate_cache
 from api.core.client.http_client import HttpClient
@@ -17,7 +18,7 @@ from api.core.errors.exceptions import (
     SourceUnavailableError,
 )
 from api.core.logging.logger import get_logger
-from api.models.bd_currency import Currency
+from api.models.bd_currency import Currency, CurrencyType, Platform
 from api.models.market_request import (
     DB_MODES,
     DOLLAR_ONLY_MODES,
@@ -44,9 +45,7 @@ from api.providers import (
 )
 from api.services.bd_service import (
     SessionLocal,
-    get_platform_date,
     save_currencies_to_db,
-    save_platform_date,
 )
 from api.utils.constants.constants import Constants as c
 from api.utils.helpers.helper import Helper
@@ -60,9 +59,9 @@ logger = get_logger("services.dollar")
 class DollarService:
     """Orquestador ligero de proveedores, caché TTL, persistencia y ROC."""
 
-    # Mapa plataforma -> logo. Se define una sola vez a nivel de clase (no se
-    # reconstruye en cada llamada a ``serialize_with_image``, que corre por cada
-    # moneda del path caliente de serialización).
+    # Mapa plataforma -> logo de respaldo para objetos transitorios en vivo (sin
+    # sesión de BD). Las filas leídas desde BD resuelven el logo directamente
+    # desde la relación ``platform_entity.logo_url``.
     PLATFORM_IMAGES = {
         c.BCV_NAME: c.BCV_LOGO_URL,
         c.YADIO_NAME: c.YADIO_LOGO_URL,
@@ -409,10 +408,14 @@ class DollarService:
         provider = cast(DolarApiProvider, self.registry.get(MarketName.DOLARAPI))
         return await provider.fetch_raw()
 
-    def _build_exchange_monitor_currency(self, item: Dict[str, Any]) -> Currency:
+    def _build_exchange_monitor_currency(
+        self,
+        item: Dict[str, Any],
+        source_date: Optional[str] = None,
+    ) -> Currency:
         """Convierte una entrada de Exchange Monitor delegando en ``ExchangeMonitorProvider``."""
         provider = cast(ExchangeMonitorProvider, self.registry.get(MarketName.EXCHANGE_MONITOR))
-        return provider.build_currency(item)
+        return provider.build_currency(item, source_date=source_date)
 
     async def getCurrenciesByExchangeMonitor(self) -> SerializedDatedRates:
         """Tasas en vivo de Exchange Monitor: valor propio + promedio + mercados."""
@@ -432,27 +435,24 @@ class DollarService:
     #  Agregación y lecturas desde BD
     # ------------------------------------------------------------------
     def average_by_asset(self, currencies: List[Currency], platform: str) -> List[Currency]:
-        """Promedia por activo las tasas disponibles de una plataforma cripto.
+        """Promedia por activo las tasas disponibles de una plataforma cripto/P2P.
 
-        Agrupa por ``code`` (USDT, USDC) y promedia los valores presentes. Con
-        ambos lados (Buy/Sell) equivale a (compra+venta)/2; si solo hay un lado
-        (par vacío en Bybit), usa el disponible. Devuelve entidades limpias.
+        Agrupa por ``(country_code, code, market_type)`` y promedia los valores
+        presentes. Con ambos lados (Buy/Sell) equivale a (compra+venta)/2; si
+        solo hay un lado (par vacío en Bybit), usa el disponible. Devuelve
+        entidades limpias con ``variant='average'``.
         """
-        groups: Dict[str, List[float]] = {}
+        groups: Dict[Tuple[str, str, str], List[float]] = {}
         for cur in currencies:
-            groups.setdefault(str(cur.code), []).append(float(cast(Any, cur.value)))
+            country_code = str(cur.country_code or c.DEFAULT_COUNTRY_CODE)
+            market_type = str(cur.market_type or c.MARKET_TYPE_NA)
+            groups.setdefault((country_code, str(cur.code), market_type), []).append(
+                float(cast(Any, cur.value))
+            )
 
         averaged: List[Currency] = []
-        for code, values in groups.items():
-            name = (
-                "Tether"
-                if code == "USDT"
-                else "USD Coin"
-                if code == "USDC"
-                else "Dolar"
-                if code == "USD"
-                else code
-            )
+        for (country_code, code, market_type), values in groups.items():
+            name = c.CANONICAL_CURRENCY_NAMES.get(code, code)
             averaged.append(
                 self.createCurrency(
                     code,
@@ -460,6 +460,8 @@ class DollarService:
                     sum(values) / len(values),
                     platform,
                     variant=c.VARIANT_AVERAGE,
+                    market_type=market_type,
+                    country_code=country_code,
                 )
             )
         return averaged
@@ -486,13 +488,32 @@ class DollarService:
         session: Any,
         platforms: Optional[List[str]] = None,
         dollar_only: bool = False,
+        country_code: Optional[str] = None,
     ) -> List[Currency]:
-        """Consulta la fila viva de cada ``(code, platform, variant)``, filtrando en SQL."""
-        query = session.query(Currency)
+        """Consulta las filas vivas en UNA sola query ``INNER JOIN`` (sin N+1)."""
+        query = session.query(Currency).options(
+            joinedload(Currency.country, innerjoin=True),
+        )
+        if country_code:
+            query = query.filter(Currency.country_code == country_code)
         if platforms:
-            query = query.filter(Currency.platform.in_(platforms))
+            query = (
+                query.join(Currency.platform_entity)
+                .filter(Platform.name.in_(platforms))
+                .options(contains_eager(Currency.platform_entity))
+            )
+        else:
+            query = query.options(joinedload(Currency.platform_entity, innerjoin=True))
+
         if dollar_only:
-            query = query.filter(Currency.code == _USD_CODE)
+            query = (
+                query.join(Currency.currency_type)
+                .filter(CurrencyType.code == _USD_CODE)
+                .options(contains_eager(Currency.currency_type))
+            )
+        else:
+            query = query.options(joinedload(Currency.currency_type, innerjoin=True))
+
         return cast(List[Currency], query.order_by(Currency.id.desc()).all())
 
     def _serialize_rows(self, rows: List[Currency]) -> List[Dict[str, Any]]:
@@ -552,13 +573,18 @@ class DollarService:
             currencies = raw
             date = None
 
+        if date:
+            for cur in currencies:
+                if cur.source_date is None:
+                    cur.source_date = date
+
         platform = PLATFORM_BY_MARKET[market]
         if mode == MarketMode.AVERAGE:
             currencies = self.average_by_asset(currencies, platform)
         elif mode == MarketMode.LIVE_DOLLAR:
             currencies = [cur for cur in currencies if cur.code == _USD_CODE]
         elif mode == MarketMode.EM_OWN:
-            currencies = [cur for cur in currencies if cur.code == c.EM_CODE_OWN]
+            currencies = [cur for cur in currencies if cur.variant == c.VARIANT_NA]
         return currencies, date
 
     async def _live_market_with_retry(
@@ -630,9 +656,11 @@ class DollarService:
 
             currencies, date = outcome
             succeeded_markets.append(market.value)
-            all_currencies.extend(currencies)
             if date:
-                await self.save_platform_date_async(PLATFORM_BY_MARKET[market], date)
+                for cur in currencies:
+                    if cur.source_date is None:
+                        cur.source_date = date
+            all_currencies.extend(currencies)
 
         if not succeeded_markets and failed_markets:
             logger.error("update_currencies falló en todas las fuentes | failed=%s", failed_markets)
@@ -706,10 +734,12 @@ class DollarService:
         return results
 
     async def get_stored_bcv_data(self) -> SerializedDatedRates:
-        """Retorna las monedas guardadas del BCV junto con la fecha almacenada."""
-        loop = asyncio.get_running_loop()
+        """Retorna las monedas guardadas del BCV junto con su ``source_date``."""
         currencies = await self.getSavedCurrencies(platforms=[c.BCV_NAME])
-        date_str = await loop.run_in_executor(None, get_platform_date, c.BCV_NAME)
+        date_str = next(
+            (str(cur["source_date"]) for cur in currencies if cur.get("source_date")),
+            None,
+        )
         return {"date": date_str, "currencies": currencies}
 
     # ------------------------------------------------------------------
@@ -727,15 +757,8 @@ class DollarService:
             "updated_count": len(currencies),
         }
 
-    async def save_platform_date_async(self, platform: str, date_value: str) -> None:
-        """Guarda la fecha de la plataforma en la base de datos de forma asíncrona."""
-        if not date_value:
-            return
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, save_platform_date, platform, date_value)
-
     async def calculate_live_changes(self, currencies: List[Currency]) -> List[Currency]:
-        """Calcula el ROC para una lista de monedas en vivo comparando con la BD."""
+        """Calcula el ROC para una lista de monedas en vivo comparando con la BD (5-tupla)."""
         if not currencies:
             return []
 
@@ -744,21 +767,46 @@ class DollarService:
         def _calc() -> List[Currency]:
             session = SessionLocal()
             try:
-                codes = {cur.code for cur in currencies}
+                country_codes = {
+                    (cur.country_code or c.DEFAULT_COUNTRY_CODE).strip().upper()
+                    for cur in currencies
+                }
+                codes = {(cur.code or "").strip().upper() for cur in currencies}
                 platforms = {cur.platform for cur in currencies}
                 rows = (
-                    session.query(Currency.code, Currency.platform, Currency.variant, Currency.value)
-                    .filter(Currency.code.in_(codes), Currency.platform.in_(platforms))
+                    session.query(
+                        Currency.country_code,
+                        CurrencyType.code,
+                        Platform.name,
+                        Currency.variant,
+                        Currency.market_type,
+                        Currency.value,
+                    )
+                    .join(Currency.currency_type)
+                    .join(Currency.platform_entity)
+                    .filter(
+                        Currency.country_code.in_(country_codes),
+                        CurrencyType.code.in_(codes),
+                        Platform.name.in_(platforms),
+                    )
                     .order_by(Currency.id.asc())
                     .all()
                 )
-                previous_by_key = {
-                    (code, platform, variant): value for code, platform, variant, value in rows
+                previous_by_key: Dict[Tuple[str, str, str, str, str], float] = {
+                    (country_code, code, platform, variant, market_type): float(value)
+                    for country_code, code, platform, variant, market_type, value in rows
                 }
 
                 for cur in currencies:
-                    previous = previous_by_key.get((cur.code, cur.platform, cur.variant))
-                    setattr(cur, "change", self.helper.rate_of_change(previous, cur.value))
+                    key = (
+                        (cur.country_code or c.DEFAULT_COUNTRY_CODE).strip().upper(),
+                        (cur.code or "").strip().upper(),
+                        cur.platform,
+                        str(cur.variant or c.VARIANT_NA),
+                        str(cur.market_type or c.MARKET_TYPE_NA),
+                    )
+                    previous = previous_by_key.get(key)
+                    cur.change = self.helper.rate_of_change(previous, cur.value)
                 return currencies
             finally:
                 session.close()
@@ -773,14 +821,26 @@ class DollarService:
         platform: str = c.BCV_NAME,
         change: float = 0.0,
         variant: str = c.VARIANT_NA,
+        market_type: str = c.MARKET_TYPE_NA,
+        source_date: Optional[str] = None,
+        country_code: str = c.DEFAULT_COUNTRY_CODE,
     ) -> Currency:
         """Construye una entidad ``Currency`` normalizando sus campos de texto."""
         now = self.helper.getZoneTime()
+        clean_code = code.strip()
+        clean_name = name.strip()
+        if clean_code in c.CANONICAL_CURRENCY_NAMES and (
+            not clean_name or clean_name.lower() == clean_code.lower()
+        ):
+            clean_name = c.CANONICAL_CURRENCY_NAMES[clean_code]
         return Currency(
-            code=code.strip(),
-            name=name.strip().capitalize(),
+            country_code=country_code.strip().upper() or c.DEFAULT_COUNTRY_CODE,
+            code=clean_code,
+            name=clean_name,
             platform=platform,
             variant=variant,
+            market_type=market_type,
+            source_date=source_date,
             value=value,
             change=change,
             createDate=now,
@@ -788,7 +848,11 @@ class DollarService:
         )
 
     def serialize_with_image(self, currency: Currency) -> Dict[str, Any]:
-        """Serializa el objeto Currency y añade el link de la imagen de la plataforma."""
+        """Serializa el objeto Currency y añade el link del logo de la plataforma."""
         data: Dict[str, Any] = currency.to_dict()
-        data["platform_img"] = self.PLATFORM_IMAGES.get(str(currency.platform), "")
+        rel_logo = currency.platform_logo_url
+        if currency.__dict__.get("platform_entity") is not None or rel_logo is not None:
+            data["platform_img"] = rel_logo or ""
+        else:
+            data["platform_img"] = self.PLATFORM_IMAGES.get(str(currency.platform), "")
         return data
