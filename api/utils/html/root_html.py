@@ -1,43 +1,29 @@
 import html
 
+from api.utils.html.head_links import (
+    THEME_V2_CSS_VARS,
+    THEME_V2_FONT_FAMILY,
+    render_head_tags,
+)
+
 
 def root_html(app_name: str, version: str) -> str:
     """Genera el HTML del panel de bienvenida (``/``) alineado a ``design/themeV2.json``."""
     safe_name = html.escape(app_name, quote=True)
     safe_version = html.escape(version, quote=True)
+    head_tags = render_head_tags(f"{app_name} API")
 
     return f"""<!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{safe_name} API</title>
-    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">
-    <link rel="icon" href="/favicon.ico" sizes="any">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+{head_tags}
     <style>
-        :root {{
-            --primary-main: #02466D;
-            --secondary-main: #064469;
-            --bg-main: #070E15;
-            --bg-gradient-start: #0B2B43;
-            --bg-gradient-end: #040A10;
-            --surface-card: #0A243A;
-            --text-primary: #FFFFFF;
-            --text-secondary: #8AA0B1;
-            --text-accent: #5E8DAE;
-            --semantic-success: #39E079;
-            --semantic-success-bg: rgba(57, 224, 121, 0.15);
-            --semantic-info: #1187CE;
-            --radius-sm: 12px;
-            --radius-md: 16px;
-            --radius-lg: 24px;
-        }}
+{THEME_V2_CSS_VARS}
         * {{
             box-sizing: border-box;
         }}
         body {{
-            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            font-family: {THEME_V2_FONT_FAMILY};
             background: linear-gradient(135deg, var(--bg-gradient-start), var(--bg-gradient-end));
             color: var(--text-primary);
             min-height: 100vh;

@@ -122,10 +122,20 @@ Las principales librerías utilizadas en este proyecto son:
    ```
    > Las URLs mostradas son **placeholders**. Coloca las URLs reales de los proveedores solo en tu `.env` local y en las variables del entorno de despliegue (Vercel), nunca en archivos versionados. El `.env` está en `.gitignore` y nunca se versiona (sí se versiona `.env.example`).
 
-   Variables **opcionales** de arranque (autenticación de escritura, cron con Upstash QStash y logging):
+   Variables **opcionales** de arranque (autenticación de escritura, cron con Upstash QStash, entorno/debug y logging):
    ```env
    # Nivel de logging: DEBUG, INFO, WARNING, ERROR o CRITICAL (INFO por defecto).
    LOG_LEVEL=INFO
+
+   # Entorno y depuración (OPCIONALES). Si APP_DEBUG=true o ENV=development|dev|local,
+   # se exponen diagnósticos de fallo de importación (/__import_error) y se habilita
+   # init_db() en el lifespan. En producción déjalos omitidos o false/production.
+   # ENV=production
+   # APP_DEBUG=false
+
+   # Fuerza Base.metadata.create_all() en el lifespan (OPCIONAL, false por defecto).
+   # En SQLite o debug se ejecuta automáticamente; en PostgreSQL productivo se omite.
+   # RUN_INIT_DB_ON_STARTUP=false
 
    # Orígenes permitidos para CORS (opcional, separados por comas). Si se omite,
    # se permiten orígenes locales: http://localhost:3000, http://localhost:5173,

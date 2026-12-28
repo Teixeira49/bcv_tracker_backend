@@ -1,64 +1,68 @@
 import json
 from fastapi.responses import HTMLResponse
 
+from api.utils.html.head_links import (
+    THEME_V2_COLORS,
+    THEME_V2_FONT_FAMILY,
+    render_head_tags,
+)
+
+
 def get_custom_redoc_html(app):
     # Definimos el objeto de tema optimizado para legibilidad en modo oscuro
     theme_obj = {
         "colors": {
-            "primary": { "main": "#39E079" },  # Acentos y links (usamos el verde éxito para resaltar)
-            "success": { "main": "#39E079" },
-            "error": { "main": "#F44336" },
+            "primary": { "main": THEME_V2_COLORS["semantic_success"] },  # Acentos y links (usamos el verde éxito para resaltar)
+            "success": { "main": THEME_V2_COLORS["semantic_success"] },
+            "error": { "main": THEME_V2_COLORS["semantic_error"] },
             "text": { 
-                "primary": "#FFFFFF",          # Texto central principal legible
-                "secondary": "#B0C1CE"         # Texto de descripción/metadatos
+                "primary": THEME_V2_COLORS["text_primary"],          # Texto central principal legible
+                "secondary": THEME_V2_COLORS["text_muted"]           # Texto de descripción/metadatos
             },
-            "tonal": { "neutral": "#8AA0B1" }
+            "tonal": { "neutral": THEME_V2_COLORS["text_secondary"] }
         },
         "sidebar": {
-            "backgroundColor": "#0A243A",      # Color oscuro del menú
-            "textColor": "#FFFFFF",            # Texto blanco para el menú
-            "activeTextColor": "#39E079",      # Resaltador en verde
+            "backgroundColor": THEME_V2_COLORS["surface_card"],      # Color oscuro del menú
+            "textColor": THEME_V2_COLORS["text_primary"],            # Texto blanco para el menú
+            "activeTextColor": THEME_V2_COLORS["semantic_success"],  # Resaltador en verde
             "width": "260px"
         },
         "rightPanel": {
-            "backgroundColor": "#0B1724",      # Fondo ligeramente más claro para el panel derecho
-            "textColor": "#FFFFFF"
+            "backgroundColor": THEME_V2_COLORS["surface_panel"],     # Fondo ligeramente más claro para el panel derecho
+            "textColor": THEME_V2_COLORS["text_primary"]
         },
         "typography": {
             "fontSize": "16px",
-            "fontFamily": "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+            "fontFamily": THEME_V2_FONT_FAMILY,
             "headings": {
                 "fontFamily": "system-ui, sans-serif",
                 "fontWeight": "700",
-                "color": "#FFFFFF"             # Títulos blancos
+                "color": THEME_V2_COLORS["text_primary"]             # Títulos blancos
             },
             "code": {
                 "fontSize": "14px",
                 "fontFamily": "monospace",
                 "backgroundColor": "#0B1621",
-                "color": "#FFFFFF"
+                "color": THEME_V2_COLORS["text_primary"]
             }
         }
     }
+
+    head_tags = render_head_tags(f"{app.title} - ReDoc Documentation")
 
     # Inicialización imperativa usando Redoc.init (Paso del 'theme' dentro de 'options' corregido)
     html_content = f"""
     <!DOCTYPE html>
     <html>
     <head>
-        <title>{app.title} - ReDoc Documentation</title>
-        <meta charset="utf-8"/>
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">
-        <link rel="icon" href="/favicon.ico" sizes="any">
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+{head_tags}
         <style>
             /* Fondo base para evitar parpadeos blancos */
             body {{
                 margin: 0;
                 padding: 0;
-                background-color: #040A10 !important;
-                color: #FFFFFF;
+                background-color: {THEME_V2_COLORS["bg_gradient_end"]} !important;
+                color: {THEME_V2_COLORS["text_primary"]};
             }}
         </style>
     </head>

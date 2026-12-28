@@ -1,15 +1,25 @@
+import asyncio
+
 from fastapi import APIRouter, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+
+from api.core.logging.logger import get_logger
+from api.core.response.response_wrapper import error_response
+from api.models.schemas import ErrorResponse
+from api.services import bd_service
 from api.utils.constants.constants import Constants as c
 from api.utils.html.health_html import health_html
 
 router = APIRouter(tags=["Health"])
+logger = get_logger("controller.health")
+
 
 class HealthCheckResponse(BaseModel):
     status: str
     version: str
     app_name: str
+
 
 @router.get(
     "/health",
@@ -39,6 +49,49 @@ async def health_check():
         version=c.VERSION,
         app_name=c.APP_NAME
     )
+
+
+@router.get(
+    "/health/ready",
+    response_model=HealthCheckResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verificar disponibilidad de la API y base de datos (readiness)",
+    description="Readiness probe que valida conectividad real con la base de datos ejecutando SELECT 1 sin bloquear el event loop.",
+    responses={
+        200: {
+            "model": HealthCheckResponse,
+            "description": "La API y la base de datos están listas para recibir tráfico.",
+        },
+        503: {
+            "model": ErrorResponse,
+            "description": "La base de datos no está accesible.",
+        },
+    },
+)
+async def readiness_check():
+    """Verifica conectividad real con la base de datos sin bloquear el event loop."""
+    try:
+        is_ready = await asyncio.to_thread(bd_service.check_db_ready)
+    except Exception:
+        logger.exception("Fallo en readiness check al consultar la base de datos")
+        return error_response(
+            message="Servicio no disponible: la base de datos no responde.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    if not is_ready:
+        logger.warning("Readiness check reportó base de datos no disponible")
+        return error_response(
+            message="Servicio no disponible: la base de datos no responde.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    return HealthCheckResponse(
+        status="ok",
+        version=c.VERSION,
+        app_name=c.APP_NAME,
+    )
+
 
 @router.get("/health/ui", include_in_schema=False)
 async def health_check_ui():
