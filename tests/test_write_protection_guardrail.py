@@ -78,6 +78,7 @@ def test_openapi_documents_security_schemes_and_401_429_responses():
     paths = schema.get("paths", {})
     for path, method in [
         (f"{c.API_V1_STR}/venezuela/update-currencies", "put"),
+        (f"{c.API_V1_STR}/venezuela/update-currencies/{{market}}", "put"),
         (f"{c.API_V1_STR}/admin/settings/{{topic}}", "put"),
         (f"{c.API_V1_STR}/admin/settings/{{topic}}/enabled", "patch"),
         (f"{c.API_V1_STR}/admin/settings/{{topic}}", "delete"),

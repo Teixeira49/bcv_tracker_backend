@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from typing import List
+from typing import Dict, List
 from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, AllCurrenciesResponseData, UpdateCurrenciesResponseData, ErrorResponse
-from api.models.market_request import MarketSelection, DB_MODES
+from api.models.market_request import ALLOWED_MODES, DB_MODES, MarketMode, MarketName, MarketSelection
 
 from api.core.alerts import AlertEvent, dispatch_alert
 from api.core.auth.rate_limit import enforce_write_rate_limit
@@ -495,6 +495,74 @@ async def update_currencies(
             status=c.STATUS_PARTIAL_MSG,
             message=c.STATUS_PARTIAL_DETAILS,
         )
+    return api_response(result)
+
+
+_DEFAULT_LIVE_MODE_BY_MARKET: Dict[MarketName, MarketMode] = {
+    MarketName.BCV: MarketMode.LIVE_ALL,
+    MarketName.YADIO: MarketMode.LIVE_ALL,
+    MarketName.AIRTM: MarketMode.LIVE_ALL,
+    MarketName.DOLARAPI: MarketMode.LIVE_ALL,
+    MarketName.BINANCE: MarketMode.BOTH,
+    MarketName.BYBIT: MarketMode.BOTH,
+    MarketName.OKX: MarketMode.BOTH,
+    MarketName.BITGET: MarketMode.BOTH,
+    MarketName.EXCHANGE_MONITOR: MarketMode.EM_OWN_MONITOR,
+}
+
+_LIVE_MODE_FALLBACK_ORDER = (
+    MarketMode.LIVE_ALL,
+    MarketMode.BOTH,
+    MarketMode.EM_OWN_MONITOR,
+    MarketMode.LIVE_DOLLAR,
+    MarketMode.AVERAGE,
+    MarketMode.EM_OWN,
+)
+
+
+def _default_live_mode_for(market: MarketName) -> MarketMode:
+    """Resuelve el modo de persistencia en vivo por defecto para ``market``."""
+    configured = _DEFAULT_LIVE_MODE_BY_MARKET.get(market)
+    if configured is not None:
+        return configured
+    allowed = ALLOWED_MODES.get(market, frozenset())
+    for candidate in _LIVE_MODE_FALLBACK_ORDER:
+        if candidate in allowed:
+            return candidate
+    raise HTTPException(
+        status_code=422,
+        detail=f"El mercado '{market.value}' no tiene un modo en vivo configurable.",
+    )
+
+
+@router.put(
+    "/update-currencies/{market}",
+    tags=["Venezuela | Save Data"],
+    dependencies=[Depends(enforce_write_rate_limit), Depends(verify_write_access)],
+    summary="Actualiza y persiste las tasas de un único mercado",
+    description="Consulta en vivo y persiste en la base de datos únicamente las tasas del mercado indicado en `{market}` (`MarketName`), incluyendo su `source_date` cuando aplica (BCV y Exchange Monitor), e invalida su caché TTL en memoria. Requiere autenticación de escritura mediante firma de Upstash QStash (`Upstash-Signature`) o `Authorization: Bearer <UPDATE_API_KEY>`.",
+    response_model=BaseResponse[UpdateCurrenciesResponseData],
+    status_code=status.HTTP_200_OK,
+    response_description="Tasas del mercado actualizadas correctamente",
+    responses={
+        200: {"model": BaseResponse[UpdateCurrenciesResponseData], "description": "Tasas del mercado actualizadas correctamente"},
+        401: {"model": ErrorResponse, "description": "No autorizado (firma QStash o Bearer token inválido o ausente)"},
+        429: {"model": ErrorResponse, "description": "Demasiadas peticiones de escritura"},
+        422: {"model": ErrorResponse, "description": "Mercado inválido o no soportado en `MarketName`"},
+        408: {"model": ErrorResponse, "description": "Tiempo de espera agotado al consultar el mercado seleccionado"},
+        502: {"model": ErrorResponse, "description": "El mercado seleccionado no está disponible o respondió con un error"},
+        500: {"model": ErrorResponse, "description": "Error durante el proceso de actualización y guardado del mercado"},
+    },
+)
+async def update_currency_by_market(
+    market: MarketName,
+    service: DollarService = Depends(get_dollar_service),
+):
+    """Persiste las tasas en vivo únicamente para el mercado especificado en la ruta."""
+    default_mode = _default_live_mode_for(market)
+    selection = MarketSelection(markets={market: default_mode})
+    result = await service.update_from_selection(selection)
+    service.invalidate_market_cache(market.value)
     return api_response(result)
     
 @router.post(
