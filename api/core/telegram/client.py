@@ -1,10 +1,10 @@
 """Cliente HTTP asíncrono directo para la Bot API de Telegram (vía ``httpx``)."""
 
-import os
 from typing import Any, Dict, List, Optional, Union
 
 import httpx
 
+from api.core.config.config import get_settings
 from api.core.logging.logger import get_logger
 from api.utils.constants.constants import Constants as c
 
@@ -34,7 +34,7 @@ class TelegramBotClient:
     def _resolve_token(self) -> str:
         if self._token is not None:
             return self._token.strip()
-        return (os.getenv("TELEGRAM_BOT_TOKEN") or "").strip()
+        return (get_settings().TELEGRAM_BOT_TOKEN or "").strip()
 
     async def _post(
         self,

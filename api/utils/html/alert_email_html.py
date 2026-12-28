@@ -14,11 +14,17 @@ def alert_email_html(
     timestamp: str,
     endpoint: Optional[str] = None,
     details: Optional[Dict[str, Any]] = None,
+    request_id: Optional[str] = None,
 ) -> str:
     """Construye el HTML de notificación de error escapando todos los campos dinámicos."""
     endpoint_row = (
         f"<tr><td><strong>Endpoint</strong></td><td><code>{html.escape(endpoint)}</code></td></tr>"
         if endpoint
+        else ""
+    )
+    request_id_row = (
+        f"<tr><td><strong>Request ID</strong></td><td><code>{html.escape(request_id)}</code></td></tr>"
+        if request_id
         else ""
     )
     details_block = ""
@@ -37,6 +43,7 @@ def alert_email_html(
         f"<tr><td><strong>Fuente</strong></td><td>{html.escape(source)}</td></tr>"
         f"<tr><td><strong>Tipo</strong></td><td><code>{html.escape(error_type)}</code></td></tr>"
         f"{endpoint_row}"
+        f"{request_id_row}"
         f"<tr><td><strong>Fecha</strong></td><td>{html.escape(timestamp)}</td></tr>"
         "</table>"
         "<h3>Mensaje</h3>"

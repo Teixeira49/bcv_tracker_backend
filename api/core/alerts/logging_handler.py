@@ -6,7 +6,7 @@ import threading
 from typing import Coroutine, Optional
 
 import api.core.alerts.dispatcher as dispatcher_module
-from api.core.alerts.models import AlertEvent
+from api.core.alerts.models import AlertEvent, AlertSeverity
 from api.utils.constants.constants import Constants as c
 
 _ALERTS_LOGGER_PREFIX = f"{c.LOGGER_NAMESPACE}.alerts"
@@ -51,7 +51,9 @@ class AlertLoggingHandler(logging.Handler):
         return record.levelno < self.level
 
     def _build_event(self, record: logging.LogRecord) -> AlertEvent:
-        severity = "critical" if record.levelno >= logging.CRITICAL else "error"
+        severity: AlertSeverity = (
+            "critical" if record.levelno >= logging.CRITICAL else "error"
+        )
         error_type = (
             record.exc_info[0].__name__
             if (record.exc_info and record.exc_info[0])

@@ -69,9 +69,18 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     CORS_ALLOW_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 
-    CORS_ALLOW_HEADERS = ("Authorization", "Content-Type", "Upstash-Signature")
+    REQUEST_ID_HEADER = "X-Request-ID"
 
-    CORS_EXPOSE_HEADERS = ("Retry-After",)
+    REQUEST_ID_MAX_LENGTH = 128
+
+    CORS_ALLOW_HEADERS = (
+        "Authorization",
+        "Content-Type",
+        "Upstash-Signature",
+        REQUEST_ID_HEADER,
+    )
+
+    CORS_EXPOSE_HEADERS = ("Retry-After", REQUEST_ID_HEADER)
 
     # --- Caché en memoria (TTL por tipo de fuente) ---
     # BCV cambia una vez al día; agregadores en minutos; paralelo/P2P en segundos.
@@ -93,6 +102,10 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     # Nivel por defecto si no se define la variable de entorno LOG_LEVEL.
     LOG_LEVEL_DEFAULT = "INFO"
+
+    LOG_FORMAT_JSON = "json"
+
+    LOG_FORMAT_TEXT = "text"
 
     # Formato estructurado y consistente de cada línea de log.
     LOG_FORMAT = "%(asctime)s | %(levelname)s | %(name)s | %(message)s"

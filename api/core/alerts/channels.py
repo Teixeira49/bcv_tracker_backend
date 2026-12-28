@@ -3,12 +3,12 @@
 from abc import ABC, abstractmethod
 import html
 import json
-import os
 from typing import Any, Dict, Optional
 
 import httpx
 
 from api.core.alerts.models import AlertEvent
+from api.core.config.config import get_settings
 from api.core.logging.logger import get_logger
 from api.core.telegram import TelegramBotClient
 from api.utils.helpers.helper import Helper
@@ -53,11 +53,13 @@ class ResendEmailAlertChannel(AlertChannel):
             timestamp=timestamp,
             endpoint=event.endpoint,
             details=event.details,
+            request_id=event.request_id,
         )
 
     async def send(self, event: AlertEvent, config: Dict[str, Any]) -> bool:
         """Envía el correo vía ``POST https://api.resend.com/emails`` sin propagar fallos."""
-        api_key = (os.getenv("RESEND_API_KEY") or "").strip()
+        settings = get_settings()
+        api_key = (settings.RESEND_API_KEY or "").strip()
         if not api_key:
             logger.warning("Alerta por correo omitida: RESEND_API_KEY no está configurada.")
             return False
@@ -69,7 +71,7 @@ class ResendEmailAlertChannel(AlertChannel):
 
         sender = (
             str(config.get("from_email") or "").strip()
-            or (os.getenv("ALERT_EMAIL_FROM") or "").strip()
+            or (settings.ALERT_EMAIL_FROM or "").strip()
             or self.DEFAULT_FROM
         )
         subject = f"[DolarTracker][{event.severity.upper()}] {event.source} - {event.error_type}"
@@ -148,6 +150,10 @@ class TelegramAlertChannel(AlertChannel):
         ]
         if event.endpoint:
             lines.append(f"<b>Endpoint:</b> <code>{html.escape(event.endpoint)}</code>")
+        if event.request_id:
+            lines.append(
+                f"<b>Request ID:</b> <code>{html.escape(event.request_id)}</code>"
+            )
         lines.append(f"<b>Fecha:</b> {html.escape(timestamp)}")
 
         header = "\n".join(lines)

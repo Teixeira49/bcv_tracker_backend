@@ -1,7 +1,9 @@
 """Modelos de eventos y severidades para el sistema de alertas."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, Literal, Optional
+
+from api.core.middleware.request_id import get_request_id
 
 AlertSeverity = Literal["warning", "error", "critical"]
 
@@ -23,6 +25,7 @@ class AlertEvent:
     endpoint: Optional[str] = None
     details: Optional[Dict[str, Any]] = None
     timestamp: Optional[str] = None
+    request_id: Optional[str] = field(default_factory=get_request_id)
 
     def dedup_key(self) -> str:
         """Clave de deduplicación para la ventana anti-spam (cooldown)."""

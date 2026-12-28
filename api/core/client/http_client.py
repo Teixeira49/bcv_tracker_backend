@@ -1,17 +1,17 @@
 import json
-import os
 from contextlib import asynccontextmanager
 from typing import Optional, Set
 from urllib.parse import urlparse
 
 import httpx
 
+from api.core.config.config import get_settings
 from api.utils.constants.constants import Constants as c
 
 
 def _configured_bcv_host() -> Optional[str]:
     """Extrae el hostname configurado para el BCV (en minúsculas), si existe."""
-    raw_url = (os.getenv("OFFICIAL_MARKET_DATA_PROVIDER_URL") or "").strip()
+    raw_url = (get_settings().OFFICIAL_MARKET_DATA_PROVIDER_URL or "").strip()
     if not raw_url:
         return None
     hostname = urlparse(raw_url).hostname
