@@ -18,6 +18,7 @@ con ``Constants.API_V1_STR``; aquí no se hardcodea.
 """
 from fastapi import APIRouter
 
+from api.controller.alerts_controller import router as alerts_router
 from api.controller.settings_controller import router as settings_router
 from api.controller.venezuela_controller import router as venezuela_router
 
@@ -25,3 +26,4 @@ from api.controller.venezuela_controller import router as venezuela_router
 router = APIRouter()
 router.include_router(venezuela_router)
 router.include_router(settings_router)
+router.include_router(alerts_router)

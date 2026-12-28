@@ -11,18 +11,22 @@ Fija la arquitectura de versionado adoptada:
 from fastapi import FastAPI
 
 from api.router.v1 import router as v1_router
+from api.controller.alerts_controller import router as alerts_router
 from api.controller.venezuela_controller import router as venezuela_router
 from api.utils.constants.constants import Constants as c
 import api.main as main
 
 
 def test_v1_router_aggregates_country_controllers():
-    """El router de v1 incluye las rutas del controller de Venezuela."""
+    """El router de v1 incluye las rutas de los controllers de Venezuela y alertas internas."""
     v1_paths = {r.path for r in v1_router.routes}
     venezuela_paths = {r.path for r in venezuela_router.routes}
+    alerts_paths = {r.path for r in alerts_router.routes}
     # Toda ruta del controller de país queda expuesta por el router de versión.
     assert venezuela_paths
     assert venezuela_paths <= v1_paths
+    assert alerts_paths
+    assert alerts_paths <= v1_paths
 
 
 def test_business_routes_mounted_under_centralized_version_prefix():
@@ -30,6 +34,7 @@ def test_business_routes_mounted_under_centralized_version_prefix():
     app_paths = {r.path for r in main.app.routes}
     # Se usa el prefijo centralizado, no un literal suelto.
     assert any(p.startswith(f"{c.API_V1_STR}/venezuela") for p in app_paths)
+    assert f"{c.API_V1_STR}/internal/alerts/dispatch" in app_paths
 
 
 def test_version_router_is_extensible():

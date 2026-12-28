@@ -156,10 +156,13 @@ Las principales librerías utilizadas en este proyecto son:
    # manualmente vía Authorization: Bearer <UPDATE_API_KEY>.
    # UPDATE_API_KEY=your-secret-api-key-placeholder
 
-   # Solo para el script local scripts/sync_qstash_schedules.py (no leídas por la API):
+   # Upstash QStash para despacho asíncrono de alertas (/api/v1/internal/alerts/dispatch)
+   # y para scripts/sync_qstash_schedules.py (opcionales en local; con fallback directo):
    # QSTASH_URL=https://qstash.upstash.io
    # QSTASH_TOKEN=qstash_token_placeholder
    # BACKEND_BASE_URL=https://tu-backend.vercel.app
+   # QSTASH_PUBLISH_TIMEOUT_SECONDS=2.0
+   # ALERT_DELIVERY_TIMEOUT_SECONDS=10.0
 
    # Alertas de error por correo vía Resend (opcionales en local):
    # RESEND_API_KEY=re_placeholder_api_key
