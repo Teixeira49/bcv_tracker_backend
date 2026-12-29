@@ -4,13 +4,17 @@ from typing import Any, Dict, List, Optional
 import httpx
 from bs4 import BeautifulSoup
 
+from api.core.client.http_client import HttpClient, _scraping_proxy_config
 from api.core.errors.exceptions import SourceEmptyError, SourceParsingError
+from api.core.logging.logger import get_logger
 from api.models.bd_currency import Currency
 from api.models.market_request import MarketName
 from api.providers.base import BaseRateProvider, ProviderMetadata, RawDatedRates
 from api.services.dollar_endpoints import DollarEndpoints as endpoints
 from api.utils.constants.constants import Constants as c
 from api.utils.constants.scrapping_tags import ScrappingTags as tag
+
+logger = get_logger("providers.exchange_monitor")
 
 
 class ExchangeMonitorProvider(BaseRateProvider):
@@ -25,45 +29,76 @@ class ExchangeMonitorProvider(BaseRateProvider):
         has_source_date=True,
     )
 
-    async def fetch_payload(self) -> Dict[str, Any]:
-        """Ejecuta el handshake CSRF (GET HTML + POST JSON) en un cliente efímero."""
-        # Exchange Monitor usa su propio AsyncClient efímero para aislar la
-        # cookie de sesión PHPSESSID entre requests, enrutando igualmente las
-        # llamadas a través de ``self.client`` para respetar mocks/timeout/TLS.
-        async with httpx.AsyncClient(
-            headers={"User-Agent": c.EM_USER_AGENT},
-            follow_redirects=True,
-        ) as ephemeral:
-            html = await self.client.get_content(
-                endpoints.EXCHANGE_MONITOR_PAGE,
-                client=ephemeral,
-            )
-            soup = BeautifulSoup(html, c.F_HTML)
-            meta = soup.find(tag.META_TAG, attrs={tag.KEY_META_NAME: tag.CSRF_META_NAME})
-            token = meta.attrs.get(tag.KEY_CONTENT) if meta else None
-            if not token:
-                raise SourceParsingError(
-                    c.EXCHANGE_MONITOR_NAME,
-                    detail="token CSRF ausente en el HTML",
+    async def _run_csrf_handshake(self, proxy_url: Optional[str] = None) -> Dict[str, Any]:
+        """Ejecuta GET HTML + POST JSON compartiendo ``PHPSESSID`` en un cliente efímero."""
+        client_kwargs: Dict[str, Any] = {
+            "headers": {"User-Agent": c.EM_USER_AGENT},
+            "follow_redirects": True,
+        }
+        if proxy_url:
+            client_kwargs["proxy"] = proxy_url
+        try:
+            async with httpx.AsyncClient(**client_kwargs) as ephemeral:
+                html = await self.client.get_content(
+                    endpoints.EXCHANGE_MONITOR_PAGE,
+                    client=ephemeral,
                 )
+                soup = BeautifulSoup(html, c.F_HTML)
+                meta = soup.find(tag.META_TAG, attrs={tag.KEY_META_NAME: tag.CSRF_META_NAME})
+                token = meta.attrs.get(tag.KEY_CONTENT) if meta else None
+                if not token:
+                    raise SourceParsingError(
+                        c.EXCHANGE_MONITOR_NAME,
+                        detail="token CSRF ausente en el HTML",
+                    )
 
-            headers = {
-                "X-CSRF-Token": str(token),
-                "X-Requested-With": "XMLHttpRequest",
-                "Referer": endpoints.EXCHANGE_MONITOR_PAGE,
-                "Origin": endpoints.EXCHANGE_MONITOR_ORIGIN,
-                "Accept": c.EM_ACCEPT,
-            }
-            payload = await self.client.post(
-                endpoints.getExchangeMonitorData(),
-                data={c.EM_TIMEZONE_KEY: c.EM_TIMEZONE},
-                headers=headers,
-                client=ephemeral,
-            )
+                headers = {
+                    "X-CSRF-Token": str(token),
+                    "X-Requested-With": "XMLHttpRequest",
+                    "Referer": endpoints.EXCHANGE_MONITOR_PAGE,
+                    "Origin": endpoints.EXCHANGE_MONITOR_ORIGIN,
+                    "Accept": c.EM_ACCEPT,
+                }
+                payload = await self.client.post(
+                    endpoints.getExchangeMonitorData(),
+                    data={c.EM_TIMEZONE_KEY: c.EM_TIMEZONE},
+                    headers=headers,
+                    client=ephemeral,
+                )
+        except httpx.RequestError as exc:
+            if proxy_url:
+                raise httpx.ConnectError(
+                    "Fallo de conexión a través del proxy hacia Exchange Monitor"
+                ) from exc
+            raise
 
         if not payload.get(c.EM_KEY_SUCCESS) or not payload.get(c.EM_KEY_DATA):
             raise SourceEmptyError(c.EXCHANGE_MONITOR_NAME)
         return payload
+
+    async def fetch_payload(self) -> Dict[str, Any]:
+        """Ejecuta el handshake CSRF aplicando proxy opcional solo si está habilitado."""
+        # Exchange Monitor usa su propio AsyncClient efímero para aislar la
+        # cookie de sesión PHPSESSID entre requests, enrutando igualmente las
+        # llamadas a través de ``self.client`` para respetar mocks/timeout/TLS.
+        proxy_url, proxy_mode = _scraping_proxy_config()
+        if proxy_url and proxy_mode == "always":
+            return await self._run_csrf_handshake(proxy_url=proxy_url)
+
+        try:
+            return await self._run_csrf_handshake(proxy_url=None)
+        except Exception as exc:
+            if (
+                proxy_url
+                and proxy_mode == "fallback"
+                and HttpClient.should_retry_via_proxy(exc)
+            ):
+                logger.warning(
+                    "Scraping directo de Exchange Monitor falló (%s); reintentando vía proxy configurado.",
+                    type(exc).__name__,
+                )
+                return await self._run_csrf_handshake(proxy_url=proxy_url)
+            raise
 
     def build_currency(
         self,

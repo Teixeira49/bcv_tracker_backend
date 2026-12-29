@@ -93,11 +93,19 @@ class BcvProvider(BaseRateProvider):
     async def fetch_dollar(self) -> Currency:
         """Obtiene por scraping únicamente la tasa oficial del dólar (USD) del BCV."""
         with self.source_guard():
-            content = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
+            content = await self.client.get_content(
+                endpoints.OFF_MKT,
+                verify=c.BCV_VERIFY_TLS,
+                use_proxy=True,
+            )
             return await asyncio.to_thread(self.parse_dollar_html, content)
 
     async def fetch_raw(self) -> RawDatedRates:
         """Obtiene la fecha de vigencia y todas las divisas oficiales del BCV."""
         with self.source_guard():
-            content = await self.client.get_content(endpoints.OFF_MKT, verify=c.BCV_VERIFY_TLS)
+            content = await self.client.get_content(
+                endpoints.OFF_MKT,
+                verify=c.BCV_VERIFY_TLS,
+                use_proxy=True,
+            )
             return await asyncio.to_thread(self.parse_all_html, content)
