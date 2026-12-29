@@ -269,6 +269,33 @@ class Currency(Base):
             return cast_str_or_none(self.platform_entity.logo_url)
         return None
 
+    @property
+    def currency_icon_url(self) -> Optional[str]:
+        rel = self.__dict__.get("currency_type")
+        if rel is not None:
+            icon = cast_str_or_none(rel.icon_url)
+            if icon:
+                return icon
+        if self.__dict__.get("currency_id") is not None and self.currency_type is not None:
+            icon = cast_str_or_none(self.currency_type.icon_url)
+            if icon:
+                return icon
+        return c.CURRENCY_ICON_URLS.get(self.code.upper())
+
+    @property
+    def country_flag_url(self) -> Optional[str]:
+        rel = self.__dict__.get("country")
+        if rel is not None:
+            flag = cast_str_or_none(rel.flag_url)
+            if flag:
+                return flag
+        if self.__dict__.get("country_code") is not None and self.country is not None:
+            flag = cast_str_or_none(self.country.flag_url)
+            if flag:
+                return flag
+        code = (self.country_code or c.DEFAULT_COUNTRY_CODE).upper()
+        return c.COUNTRY_FLAG_URLS.get(code)
+
     def __repr__(self) -> str:
         return (
             f"<Currency(country={self.country_code}, code={self.code}, "
@@ -297,6 +324,8 @@ class Currency(Base):
             "change": self.change,
             "createDate": self.createDate.isoformat() if self.createDate else None,
             "updateDate": self.updateDate.isoformat() if self.updateDate else None,
+            "currency_icon": self.currency_icon_url,
+            "country_flag": self.country_flag_url,
         }
 
 
@@ -402,6 +431,33 @@ class CurrencyHistory(Base):
             return cast_str_or_none(self.platform_entity.logo_url)
         return None
 
+    @property
+    def currency_icon_url(self) -> Optional[str]:
+        rel = self.__dict__.get("currency_type")
+        if rel is not None:
+            icon = cast_str_or_none(rel.icon_url)
+            if icon:
+                return icon
+        if self.__dict__.get("currency_id") is not None and self.currency_type is not None:
+            icon = cast_str_or_none(self.currency_type.icon_url)
+            if icon:
+                return icon
+        return c.CURRENCY_ICON_URLS.get(self.code.upper())
+
+    @property
+    def country_flag_url(self) -> Optional[str]:
+        rel = self.__dict__.get("country")
+        if rel is not None:
+            flag = cast_str_or_none(rel.flag_url)
+            if flag:
+                return flag
+        if self.__dict__.get("country_code") is not None and self.country is not None:
+            flag = cast_str_or_none(self.country.flag_url)
+            if flag:
+                return flag
+        code = (self.country_code or c.DEFAULT_COUNTRY_CODE).upper()
+        return c.COUNTRY_FLAG_URLS.get(code)
+
     def __repr__(self) -> str:
         return (
             f"<CurrencyHistory(id={self.id}, country={self.country_code}, "
@@ -431,6 +487,8 @@ class CurrencyHistory(Base):
             "change": self.change,
             "recorded_at": self.recorded_at.isoformat() if self.recorded_at else None,
             "platform_img": self.platform_logo_url or "",
+            "currency_icon": self.currency_icon_url,
+            "country_flag": self.country_flag_url,
         }
 
 

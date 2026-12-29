@@ -38,6 +38,8 @@ class CurrencySchema(BaseModel):
     createDate: Optional[str] = None
     updateDate: Optional[str] = None
     platform_img: Optional[str] = None
+    currency_icon: Optional[str] = None
+    country_flag: Optional[str] = None
 
 
 class CurrencyHistorySchema(BaseModel):
@@ -54,6 +56,8 @@ class CurrencyHistorySchema(BaseModel):
     change: float
     recorded_at: str
     platform_img: Optional[str] = None
+    currency_icon: Optional[str] = None
+    country_flag: Optional[str] = None
 
 
 class BcvResponseData(BaseModel):
