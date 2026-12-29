@@ -180,6 +180,7 @@ class Currency(Base):
         transient_platform: Optional[str] = kwargs.pop("platform", None)
         transient_asset_type: Optional[str] = kwargs.pop("asset_type", None)
         transient_platform_img: Optional[str] = kwargs.pop("platform_img", None)
+        transient_currency_icon: Optional[str] = kwargs.pop("currency_icon", None)
 
         kwargs.setdefault("country_code", c.DEFAULT_COUNTRY_CODE)
         kwargs.setdefault("variant", c.VARIANT_NA)
@@ -192,6 +193,7 @@ class Currency(Base):
         self._transient_platform: Optional[str] = transient_platform
         self._transient_asset_type: Optional[str] = transient_asset_type
         self._transient_platform_img: Optional[str] = transient_platform_img
+        self._transient_currency_icon: Optional[str] = transient_currency_icon
 
     @property
     def code(self) -> str:
@@ -271,6 +273,9 @@ class Currency(Base):
 
     @property
     def currency_icon_url(self) -> Optional[str]:
+        transient = self.__dict__.get("_transient_currency_icon")
+        if transient is not None:
+            return str(transient)
         rel = self.__dict__.get("currency_type")
         if rel is not None:
             icon = cast_str_or_none(rel.icon_url)

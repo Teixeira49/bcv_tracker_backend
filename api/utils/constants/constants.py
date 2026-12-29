@@ -335,6 +335,25 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     EXCHANGE_MONITOR_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/exchange-monitor.png'
 
+    MONITOR_DOLAR_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/monitor-dolar.png'
+
+    # Iconos en memoria para las entradas adicionales en vivo de Exchange Monitor
+    # (bancos y otras plataformas que no se persisten en BD; issue #161).
+    EXCHANGE_MONITOR_LIVE_ICON_URLS = {
+        'bcv': BCV_LOGO_URL,
+        'binance': BINANCE_LOGO_URL,
+        'yadio': YADIO_LOGO_URL,
+        'md': MONITOR_DOLAR_LOGO_URL,
+        'bank-bancaribe': f'{ASSETS_BASE_URL}/banks/bank-bancaribe.png',
+        'bank-exterior': f'{ASSETS_BASE_URL}/banks/bank-exterior.png',
+        'bank-mercantil': f'{ASSETS_BASE_URL}/banks/bank-mercantil.png',
+        'bank-provincial': f'{ASSETS_BASE_URL}/banks/bank-provincial.png',
+        'bank-banesco': f'{ASSETS_BASE_URL}/banks/bank-banesco.png',
+        'bank-bnc': f'{ASSETS_BASE_URL}/banks/bank-bnc.png',
+        'bank-bvc': f'{ASSETS_BASE_URL}/banks/bank-bvc.png',
+        'bank-instituciones': f'{ASSETS_BASE_URL}/banks/bank-instituciones.png',
+    }
+
     # --- Exchange Monitor (scraping híbrido: token CSRF del HTML + JSON) -------
     # El sitio no expone API pública ni sirve las tasas en el HTML estático (los
     # contenedores llegan vacíos y se rellenan por JS). Se obtiene el token CSRF

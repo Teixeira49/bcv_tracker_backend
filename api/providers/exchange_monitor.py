@@ -95,7 +95,7 @@ class ExchangeMonitorProvider(BaseRateProvider):
 
         code = raw_id[len(c.EM_ID_PREFIX) :] if raw_id.startswith(c.EM_ID_PREFIX) else raw_id
         name = str(item.get(c.EM_KEY_NAME_LARGE) or item.get(c.EM_KEY_NAME) or code)
-        return self.create_currency(
+        currency = self.create_currency(
             code,
             name,
             value,
@@ -103,6 +103,10 @@ class ExchangeMonitorProvider(BaseRateProvider):
             market_type=c.MARKET_TYPE_PARALLEL,
             source_date=source_date,
         )
+        live_icon = c.EXCHANGE_MONITOR_LIVE_ICON_URLS.get(code.lower())
+        if live_icon:
+            currency._transient_currency_icon = live_icon
+        return currency
 
     async def fetch_all(self) -> RawDatedRates:
         """Devuelve todas las entradas reportadas en vivo junto con la fecha."""
