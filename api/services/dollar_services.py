@@ -5,6 +5,7 @@
 estados de ``MarketSelection``, la persistencia en BD y el cálculo de ROC.
 """
 import asyncio
+import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union, cast
 
 import httpx
@@ -43,6 +44,8 @@ from api.providers import (
     YadioProvider,
     build_default_registry,
 )
+from api.core.alerts import dispatch_alert
+from api.services import provider_health_service
 from api.services.bd_service import (
     SessionLocal,
     save_currencies_to_db,
@@ -626,41 +629,81 @@ class DollarService:
                 "failed_markets": [],
             }
 
+        async def _run_with_timing(
+            market: MarketName, mode: MarketMode
+        ) -> Tuple[Optional[Tuple[List[Currency], Optional[str]]], Optional[Exception], int]:
+            started = time.perf_counter()
+            try:
+                data = await self._live_market_with_retry(market, mode)
+                latency_ms = int((time.perf_counter() - started) * 1000)
+                return data, None, latency_ms
+            except Exception as exc:
+                latency_ms = int((time.perf_counter() - started) * 1000)
+                return None, exc, latency_ms
+
         results = await asyncio.gather(
-            *(self._live_market_with_retry(m, mode) for m, mode in live),
-            return_exceptions=True,
+            *(_run_with_timing(m, mode) for m, mode in live),
         )
 
         all_currencies: List[Currency] = []
         succeeded_markets: List[str] = []
         failed_markets: List[Dict[str, str]] = []
+        health_outcomes: List[provider_health_service.ProviderOutcome] = []
         first_exception: Optional[Exception] = None
 
-        for (market, _mode), outcome in zip(live, results):
-            if isinstance(outcome, BaseException) and not isinstance(outcome, Exception):
-                raise outcome
-            if isinstance(outcome, Exception):
-                if isinstance(outcome, ExternalSourceError):
-                    error_msg = outcome.message
+        for (market, _mode), (data, exc, latency_ms) in zip(live, results):
+            if exc is not None:
+                if isinstance(exc, ExternalSourceError):
+                    error_msg = exc.message
                 else:
                     logger.error(
                         "Error interno no controlado al actualizar mercado %s",
                         market.value,
-                        exc_info=outcome,
+                        exc_info=exc,
                     )
                     error_msg = c.INTERNAL_ERROR_MSG
                 failed_markets.append({"market": market.value, "error": error_msg})
+                health_outcomes.append(
+                    provider_health_service.ProviderOutcome(
+                        market_key=market.value,
+                        ok=False,
+                        latency_ms=latency_ms,
+                        error=exc,
+                        error_message=error_msg,
+                    )
+                )
                 if first_exception is None:
-                    first_exception = outcome
+                    first_exception = exc
                 continue
 
-            currencies, date = outcome
+            assert data is not None
+            currencies, date = data
             succeeded_markets.append(market.value)
+            health_outcomes.append(
+                provider_health_service.ProviderOutcome(
+                    market_key=market.value,
+                    ok=True,
+                    latency_ms=latency_ms,
+                )
+            )
             if date:
                 for cur in currencies:
                     if cur.source_date is None:
                         cur.source_date = date
             all_currencies.extend(currencies)
+
+        health_result: Optional[provider_health_service.HealthRecordResult] = None
+        try:
+            health_result = await asyncio.to_thread(
+                provider_health_service.record_update_outcomes,
+                health_outcomes,
+            )
+        except Exception as exc:
+            logger.warning(
+                "No se pudo persistir el estado en provider_health: %s",
+                exc,
+                extra={"skip_alert": True},
+            )
 
         if not succeeded_markets and failed_markets:
             logger.error("update_currencies falló en todas las fuentes | failed=%s", failed_markets)
@@ -679,6 +722,34 @@ class DollarService:
 
         for market_name in succeeded_markets:
             self.invalidate_market_cache(market_name)
+
+        if health_result is not None:
+            if health_result.alert_items:
+                try:
+                    await dispatch_alert(
+                        provider_health_service.build_consolidated_failure_event(
+                            health_result.alert_items
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "No se pudo despachar alerta consolidada de fallo parcial: %s",
+                        exc,
+                        extra={"skip_alert": True},
+                    )
+            if health_result.recovered_items:
+                try:
+                    await dispatch_alert(
+                        provider_health_service.build_recovery_event(
+                            health_result.recovered_items
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "No se pudo despachar alerta de recuperación de proveedores: %s",
+                        exc,
+                        extra={"skip_alert": True},
+                    )
 
         updated_count = save_result.get("updated_count", save_result.get("updated_currencies", 0))
         if failed_markets:
