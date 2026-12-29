@@ -33,6 +33,15 @@ def get_custom_swagger_html(app):
         /* 3. Topbar (Cabecera Superior) */
         .swagger-ui .topbar { background-color: #0A243A !important; border-bottom: 2px solid #02466D !important; padding: 10px 0; }
         .swagger-ui .topbar a { color: #FFFFFF !important; font-weight: bold; }
+
+        /* 3.1 Barra de esquemas / Authorize */
+        .swagger-ui .scheme-container {
+            background-color: #0A243A !important;
+            border-top: 1px solid #02466D !important;
+            border-bottom: 1px solid #02466D !important;
+            box-shadow: none !important;
+        }
+        .swagger-ui .scheme-container .schemes > label { color: #FFFFFF !important; }
         
         /* 4. Bloques de Operaciones (Endpoints) */
         .swagger-ui .opblock { border-radius: 8px !important; box-shadow: 0 4px 6px rgba(0,0,0,0.3) !important; border: 1px solid #02466D !important; }
@@ -67,7 +76,9 @@ def get_custom_swagger_html(app):
         .swagger-ui .btn.execute { background-color: #02466D !important; color: #FFFFFF !important; border-color: #02466D !important; }
         .swagger-ui .btn.execute:hover { background-color: #FFFFFF !important; color: #02466D !important; }
         .swagger-ui .btn.cancel { border-color: #F44336 !important; color: #F44336 !important; }
-        .swagger-ui .btn.authorize { color: #FFFFFF !important; border-color: #39E079 !important; }
+        .swagger-ui .btn.authorize { background-color: #040A10 !important; color: #FFFFFF !important; border-color: #39E079 !important; }
+        .swagger-ui .btn.authorize:hover { background-color: #39E079 !important; color: #040A10 !important; }
+        .swagger-ui .btn.authorize:hover svg { fill: #040A10 !important; }
         .swagger-ui .btn.authorize svg { fill: #39E079 !important; }
 
         /* 9. Entradas de Texto / Selects */
