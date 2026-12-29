@@ -50,14 +50,23 @@ HEAD_META_TAGS = (
     '    <meta name="viewport" content="width=device-width, initial-scale=1.0">'
 )
 
-FAVICON_PNG_LINK_HTML = '    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png">'
+FAVICON_ICO_LINK_HTML = '    <link rel="icon" href="/favicon.ico?v=2">'
 
-FAVICON_EXTRA_LINKS_HTML = (
-    '    <link rel="icon" href="/favicon.ico" sizes="any">\n'
-    '    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">'
+FAVICON_PNG_LINK_HTML = (
+    '    <link rel="icon" type="image/png" sizes="192x192" href="/favicon.png?v=2">'
 )
 
-FAVICON_LINKS_HTML = f"{FAVICON_PNG_LINK_HTML}\n{FAVICON_EXTRA_LINKS_HTML}"
+FAVICON_APPLE_LINK_HTML = (
+    '    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2">'
+)
+
+# El fallback .ico va primero; el PNG 192x192 va después para que Chromium y
+# Safari prioricen el icono nítido de alta resolución con cache-busting (?v=2).
+FAVICON_EXTRA_LINKS_HTML = (
+    f"{FAVICON_ICO_LINK_HTML}\n{FAVICON_PNG_LINK_HTML}\n{FAVICON_APPLE_LINK_HTML}"
+)
+
+FAVICON_LINKS_HTML = FAVICON_EXTRA_LINKS_HTML
 
 
 def render_head_tags(title: str, include_png_favicon: bool = True) -> str:

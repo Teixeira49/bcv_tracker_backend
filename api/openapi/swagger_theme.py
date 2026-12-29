@@ -10,7 +10,7 @@ def get_custom_swagger_html(app):
         openapi_url=app.openapi_url,
         title=f"{app.title} - Swagger UI",
         oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
-        swagger_favicon_url="/favicon.png",
+        swagger_favicon_url="/favicon.png?v=2",
     )
     
     # Extraemos el contenido como string

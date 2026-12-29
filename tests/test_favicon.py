@@ -48,11 +48,12 @@ def test_png_favicons_serve_sharp_dimensions(path: str, expected_size: tuple[int
 
 @pytest.mark.parametrize("path", ["/", "/docs", "/redoc", "/health/ui"])
 def test_html_views_reference_all_favicons(path: str):
-    """Todas las vistas HTML declaran los links de favicon PNG, ICO y Apple Touch Icon."""
+    """Todas las vistas HTML declaran PNG 192x192 después de ICO (prioridad alta resolución)."""
     res = client.get(path)
 
     assert res.status_code == 200
     html = res.text
-    assert "/favicon.png" in html
-    assert "/favicon.ico" in html
-    assert "/apple-touch-icon.png" in html
+    assert "/favicon.png?v=2" in html
+    assert "/favicon.ico?v=2" in html
+    assert "/apple-touch-icon.png?v=2" in html
+    assert html.rfind("/favicon.png") > html.rfind("/favicon.ico")
