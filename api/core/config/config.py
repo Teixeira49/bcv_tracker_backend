@@ -53,6 +53,13 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: Optional[str] = None
     TELEGRAM_WEBHOOK_SECRET: Optional[str] = None
 
+    # Proxy HTTP opcional exclusivamente para proveedores de scraping HTML
+    # (BCV y Exchange Monitor; issue #53). Agnóstico de proveedor (ej. Webshare
+    # Free Tier 1 GB/mes sin tarjeta). Desactivado por defecto (kill-switch).
+    SCRAPING_PROXY_ENABLED: bool = False
+    SCRAPING_PROXY_URL: Optional[str] = None
+    SCRAPING_PROXY_MODE: str = "fallback"
+
     # Fuentes de datos externas (requeridas en arranque).
     OFFICIAL_MARKET_DATA_PROVIDER_URL: Optional[str] = None
     MARKET_DATA_PROVIDER_A_URL: Optional[str] = None
@@ -94,6 +101,29 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return False
         return value
+
+    @field_validator("SCRAPING_PROXY_ENABLED", mode="before")
+    @classmethod
+    def _empty_proxy_enabled_to_false(cls, value: object) -> object:
+        if value is None:
+            return False
+        if isinstance(value, str) and not value.strip():
+            return False
+        return value
+
+    @field_validator("SCRAPING_PROXY_MODE", mode="before")
+    @classmethod
+    def _normalize_scraping_proxy_mode(cls, value: object) -> str:
+        if value is None:
+            return "fallback"
+        text = str(value).strip().lower()
+        if not text:
+            return "fallback"
+        if text not in ("fallback", "always"):
+            raise ValueError(
+                "SCRAPING_PROXY_MODE inválido: debe ser 'fallback' o 'always'."
+            )
+        return text
 
     @field_validator("ENV", mode="before")
     @classmethod
@@ -156,6 +186,13 @@ class Settings(BaseSettings):
             elif needs_http and not value.strip().lower().startswith(("http://", "https://")):
                 invalid_scheme.append(name)
 
+        if self.SCRAPING_PROXY_ENABLED:
+            proxy_raw = (self.SCRAPING_PROXY_URL or "").strip()
+            if not proxy_raw:
+                missing.append("SCRAPING_PROXY_URL")
+            elif not proxy_raw.lower().startswith(("http://", "https://")):
+                invalid_scheme.append("SCRAPING_PROXY_URL")
+
         errors: List[str] = []
         if missing:
             errors.append(
@@ -201,6 +238,15 @@ class Settings(BaseSettings):
         """Devuelve la URL base de Upstash QStash sin barra final."""
         raw = (self.QSTASH_URL or "").strip().rstrip("/")
         return raw if raw else "https://qstash.upstash.io"
+
+    def get_scraping_proxy_url(self) -> Optional[str]:
+        """Devuelve la URL del proxy de scraping solo si el kill-switch está activo."""
+        if not self.SCRAPING_PROXY_ENABLED:
+            return None
+        raw = (self.SCRAPING_PROXY_URL or "").strip()
+        if not raw or not raw.lower().startswith(("http://", "https://")):
+            return None
+        return raw
 
 
 _TRACKED_ENV_KEYS: Tuple[str, ...] = tuple(Settings.model_fields.keys())
@@ -257,6 +303,9 @@ class _ConfigMeta(type):
         "CORS_ORIGINS": "CORS_ORIGINS",
         "TELEGRAM_BOT_TOKEN": "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_WEBHOOK_SECRET": "TELEGRAM_WEBHOOK_SECRET",
+        "SCRAPING_PROXY_ENABLED": "SCRAPING_PROXY_ENABLED",
+        "SCRAPING_PROXY_URL": "SCRAPING_PROXY_URL",
+        "SCRAPING_PROXY_MODE": "SCRAPING_PROXY_MODE",
         "OFFICIAL_URL": "OFFICIAL_MARKET_DATA_PROVIDER_URL",
         "PARALLEL_MARKET_A_URL": "MARKET_DATA_PROVIDER_A_URL",
         "PARALLEL_MARKET_B_URL": "MARKET_DATA_PROVIDER_B_URL",

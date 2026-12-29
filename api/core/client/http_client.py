@@ -6,7 +6,20 @@ from urllib.parse import urlparse
 import httpx
 
 from api.core.config.config import get_settings
+from api.core.logging.logger import get_logger
 from api.utils.constants.constants import Constants as c
+
+logger = get_logger("http_client")
+
+_PROXY_FALLBACK_STATUS_CODES = frozenset({403, 429, 502, 503, 504})
+
+
+def _scraping_proxy_config() -> tuple[Optional[str], str]:
+    """Devuelve ``(proxy_url, mode)`` para scraping HTML según la config actual."""
+    settings = get_settings()
+    proxy_url = settings.get_scraping_proxy_url()
+    mode = settings.SCRAPING_PROXY_MODE
+    return proxy_url, mode
 
 
 def _configured_bcv_host() -> Optional[str]:
@@ -78,6 +91,19 @@ class HttpClient:
         self._shared_secure = secure
         self._shared_insecure = insecure
 
+    def scraping_proxy_config(self) -> tuple[Optional[str], str]:
+        """Expone ``(proxy_url, mode)`` para scrapers con sesión efímera propia."""
+        return _scraping_proxy_config()
+
+    @staticmethod
+    def should_retry_via_proxy(exc: BaseException) -> bool:
+        """Indica si un error directo amerita reintentar una vez vía proxy."""
+        if isinstance(exc, (httpx.TimeoutException, httpx.RequestError)):
+            return True
+        if isinstance(exc, httpx.HTTPStatusError):
+            return exc.response.status_code in _PROXY_FALLBACK_STATUS_CODES
+        return False
+
     def _shared_for(self, verify_flag):
         """Devuelve el cliente compartido adecuado según el perfil de verify."""
         if verify_flag is False:
@@ -114,16 +140,32 @@ class HttpClient:
         response = await self._send("GET", url, client=client, params=params, headers=headers)
         return self._parse_json(response)
 
-    async def get_content(self, url, params=None, headers=None, verify=None, client=None):
+    async def get_content(
+        self,
+        url,
+        params=None,
+        headers=None,
+        verify=None,
+        client=None,
+        use_proxy: bool = False,
+    ):
         """GET que devuelve el cuerpo crudo en bytes (p. ej. HTML para scraping).
 
         :param verify: verificación TLS (solo se aplica al crear un cliente
             efímero; con ``client`` provisto se usa la del cliente).
         :param client: ``httpx.AsyncClient`` a reutilizar, u ``None`` para uno efímero.
+        :param use_proxy: si ``True`` y ``SCRAPING_PROXY_ENABLED=true``, enruta
+            la petición por el proxy HTTP configurado (solo scrapers HTML).
         :return: ``response.content`` en bytes.
         """
         response = await self._send(
-            "GET", url, client=client, params=params, headers=headers, verify=verify
+            "GET",
+            url,
+            client=client,
+            params=params,
+            headers=headers,
+            verify=verify,
+            use_proxy=use_proxy,
         )
         return response.content
 
@@ -152,7 +194,42 @@ class HttpClient:
         response = await self._send("PATCH", url, client=client, headers=headers, data=data)
         return self._parse_json(response)
 
-    async def _send(self, method, url, *, client=None, params=None, headers=None, data=None, verify=None):
+    async def _send_via_proxy(
+        self,
+        method,
+        url,
+        *,
+        verify_flag: bool,
+        proxy_url: str,
+        request_kwargs: dict,
+    ):
+        """Ejecuta una única petición vía proxy sin exponer credenciales en logs."""
+        try:
+            async with httpx.AsyncClient(verify=verify_flag, proxy=proxy_url) as proxied:
+                response = await proxied.request(method, url, **request_kwargs)
+            response.raise_for_status()
+            return response
+        except httpx.HTTPStatusError:
+            raise
+        except httpx.RequestError as exc:
+            # Redacta el detalle del error para no filtrar credenciales del proxy.
+            target_host = urlparse(str(url)).hostname or "unknown"
+            raise httpx.ConnectError(
+                f"Fallo de conexión a través del proxy hacia {target_host}"
+            ) from exc
+
+    async def _send(
+        self,
+        method,
+        url,
+        *,
+        client=None,
+        params=None,
+        headers=None,
+        data=None,
+        verify=None,
+        use_proxy: bool = False,
+    ):
         """Ejecuta la petición HTTP y valida el estado de la respuesta.
 
         Reutiliza el ``client`` provisto (para peticiones concurrentes del mismo
@@ -170,15 +247,29 @@ class HttpClient:
             # Reutiliza el AsyncClient explícito del request. `verify` es una
             # opción a nivel de cliente en httpx, ya fijada al construirlo.
             response = await client.request(method, url, **request_kwargs)
-        else:
-            # httpx expone `verify` a nivel de cliente, no por request.
-            verify_flag = True if verify is None else verify
-            if verify_flag is False and not self._is_insecure_allowed(url):
-                rejected_host = urlparse(str(url)).hostname
-                raise ValueError(
-                    "La desactivación de TLS (verify=False) solo está permitida "
-                    f"para el host del BCV; host rechazado: {rejected_host!r}"
-                )
+            response.raise_for_status()
+            return response
+
+        # httpx expone `verify` a nivel de cliente, no por request.
+        verify_flag = True if verify is None else verify
+        if verify_flag is False and not self._is_insecure_allowed(url):
+            rejected_host = urlparse(str(url)).hostname
+            raise ValueError(
+                "La desactivación de TLS (verify=False) solo está permitida "
+                f"para el host del BCV; host rechazado: {rejected_host!r}"
+            )
+
+        proxy_url, proxy_mode = _scraping_proxy_config() if use_proxy else (None, "fallback")
+        if proxy_url and proxy_mode == "always":
+            return await self._send_via_proxy(
+                method,
+                url,
+                verify_flag=verify_flag,
+                proxy_url=proxy_url,
+                request_kwargs=request_kwargs,
+            )
+
+        try:
             shared = self._shared_for(verify_flag)
             if shared is not None:
                 # Cliente compartido de la app (keep-alive entre requests). No
@@ -188,9 +279,24 @@ class HttpClient:
                 # Sin cliente compartido configurado: efímero por llamada.
                 async with httpx.AsyncClient(verify=verify_flag) as owned_client:
                     response = await owned_client.request(method, url, **request_kwargs)
-
-        response.raise_for_status()
-        return response
+            response.raise_for_status()
+            return response
+        except Exception as exc:
+            if proxy_url and proxy_mode == "fallback" and self.should_retry_via_proxy(exc):
+                target_host = urlparse(str(url)).hostname or "unknown"
+                logger.warning(
+                    "Scraping directo falló hacia %s (%s); reintentando vía proxy configurado.",
+                    target_host,
+                    type(exc).__name__,
+                )
+                return await self._send_via_proxy(
+                    method,
+                    url,
+                    verify_flag=verify_flag,
+                    proxy_url=proxy_url,
+                    request_kwargs=request_kwargs,
+                )
+            raise
 
     @staticmethod
     def _parse_json(response):
