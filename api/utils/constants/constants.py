@@ -230,13 +230,36 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
         'USDC': 'USD Coin',
     }
 
+    # --- Assets públicos en Vercel Blob (issue #75) -------------------------
+    # La API no usa el SDK de Vercel Blob en runtime; solo sirve URLs públicas
+    # estables almacenadas en platforms.logo_url, currency_types.icon_url y
+    # countries.flag_url. Si se migra a R2/S3, basta con actualizar estas URLs
+    # y correr un UPDATE en BD.
+    ASSETS_BASE_URL = 'https://4iub0o3ebxt9o3ac.public.blob.vercel-storage.com'
+
+    CURRENCY_ICON_URLS = {
+        'VES': f'{ASSETS_BASE_URL}/currencies/ves.png',
+        'USD': f'{ASSETS_BASE_URL}/currencies/usd.png',
+        'EUR': f'{ASSETS_BASE_URL}/currencies/eur.png',
+        'CNY': f'{ASSETS_BASE_URL}/currencies/cny.png',
+        'TRY': f'{ASSETS_BASE_URL}/currencies/try.png',
+        'RUB': f'{ASSETS_BASE_URL}/currencies/rub.png',
+        'BTC': f'{ASSETS_BASE_URL}/currencies/btc.png',
+        'USDT': f'{ASSETS_BASE_URL}/currencies/usdt.png',
+        'USDC': f'{ASSETS_BASE_URL}/currencies/usdc.png',
+    }
+
+    COUNTRY_FLAG_URLS = {
+        'VE': f'{ASSETS_BASE_URL}/countries/ve.svg',
+    }
+
     BCV_NAME = 'Banco Central de Venezuela'
 
     BCV_SLUG = 'bcv'
 
     BCV_PUBLIC_URL = 'https://www.bcv.org.ve'
     
-    BCV_LOGO_URL = 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSOo4msUmPyGaYEjUT2wXmHvhFTAmM-5k9NbQ&s'
+    BCV_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/bcv.png'
 
     YADIO_NAME = 'Yadio.io'
 
@@ -244,7 +267,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     YADIO_PUBLIC_URL = 'https://yadio.io'
 
-    YADIO_LOGO_URL = 'https://yadio.io/social/logo_sq.png'
+    YADIO_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/yadio.png'
 
     BINANCE_NAME = 'Binance'
 
@@ -252,7 +275,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     BINANCE_PUBLIC_URL = 'https://p2p.binance.com'
 
-    BINANCE_LOGO_URL = 'https://public.bnbstatic.com/20190405/eb2349c3-b2f8-4a93-a286-8f86a62ea9d8.png'
+    BINANCE_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/binance.png'
 
     BYBIT_NAME = 'Bybit'
 
@@ -260,7 +283,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     BYBIT_PUBLIC_URL = 'https://www.bybit.com'
 
-    BYBIT_LOGO_URL = 'https://s2.coinmarketcap.com/static/img/exchanges/128x128/521.png'
+    BYBIT_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/bybit.png'
 
     OKX_NAME = 'OKX'
 
@@ -268,7 +291,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     OKX_PUBLIC_URL = 'https://www.okx.com'
 
-    OKX_LOGO_URL = 'https://s2.coinmarketcap.com/static/img/exchanges/128x128/294.png'
+    OKX_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/okx.png'
 
     AIRTM_NAME = 'Airtm'
 
@@ -276,7 +299,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     AIRTM_PUBLIC_URL = 'https://www.airtm.com'
 
-    AIRTM_LOGO_URL = 'https://www.google.com/s2/favicons?domain=airtm.com&sz=128'
+    AIRTM_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/airtm.png'
 
     BITGET_NAME = 'Bitget'
 
@@ -284,7 +307,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     BITGET_PUBLIC_URL = 'https://www.bitget.com'
 
-    BITGET_LOGO_URL = 'https://s2.coinmarketcap.com/static/img/exchanges/128x128/513.png'
+    BITGET_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/bitget.png'
 
     # Bitget aplica un rate limit por ráfaga más estricto que las otras fuentes:
     # 4 requests concurrentes al mismo endpoint gatillan 429. Por eso sus pares se
@@ -302,7 +325,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     DOLARAPI_PUBLIC_URL = 'https://dolarapi.com'
 
-    DOLARAPI_LOGO_URL = 'https://www.google.com/s2/favicons?domain=dolarapi.com&sz=128'
+    DOLARAPI_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/dolarapi.png'
 
     EXCHANGE_MONITOR_NAME = 'Exchange Monitor'
 
@@ -310,7 +333,7 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
 
     EXCHANGE_MONITOR_PUBLIC_URL = 'https://exchangemonitor.net'
 
-    EXCHANGE_MONITOR_LOGO_URL = 'https://exchangemonitor.net/assets/img/logo.png'
+    EXCHANGE_MONITOR_LOGO_URL = f'{ASSETS_BASE_URL}/platforms/exchange-monitor.png'
 
     # --- Exchange Monitor (scraping híbrido: token CSRF del HTML + JSON) -------
     # El sitio no expone API pública ni sirve las tasas en el HTML estático (los

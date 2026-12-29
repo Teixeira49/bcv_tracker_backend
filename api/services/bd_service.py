@@ -155,7 +155,7 @@ def ensure_reference_catalog(session: Session) -> CatalogCache:
                 code=code,
                 name=name,
                 asset_type=asset_type,
-                icon_url=None,
+                icon_url=Constants.CURRENCY_ICON_URLS.get(code),
                 createDate=now,
                 updateDate=now,
             )
@@ -172,7 +172,7 @@ def ensure_reference_catalog(session: Session) -> CatalogCache:
                 name=name,
                 quote_currency_id=cache.currency_ids[quote_code],
                 timezone=tz,
-                flag_url=None,
+                flag_url=Constants.COUNTRY_FLAG_URLS.get(code),
                 createDate=now,
                 updateDate=now,
             )
@@ -234,7 +234,7 @@ def _ensure_currency_type_id(
             code=code,
             name=clean_name,
             asset_type=asset_type or _infer_asset_type(code),
-            icon_url=None,
+            icon_url=Constants.CURRENCY_ICON_URLS.get(code),
             createDate=now,
             updateDate=now,
         )
@@ -301,7 +301,7 @@ def _ensure_country_code(
             name=country_code,
             quote_currency_id=quote_id,
             timezone=Constants.DEFAULT_COUNTRY_TIMEZONE,
-            flag_url=None,
+            flag_url=Constants.COUNTRY_FLAG_URLS.get(country_code),
             createDate=now,
             updateDate=now,
         )
