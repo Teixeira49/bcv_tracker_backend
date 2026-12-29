@@ -75,7 +75,7 @@ async def telegram_webhook(
         message_id = cb_message.get("message_id") if isinstance(cb_message, dict) else None
 
         if chat_id is not None and isinstance(data, str) and data.strip():
-            action, bot_reply = await handler.handle_callback(data)
+            action, bot_reply = await handler.handle_callback(data, chat_id=chat_id)
             if isinstance(message_id, int):
                 await tg_client.edit_message_text(
                     chat_id,
@@ -109,7 +109,7 @@ async def telegram_webhook(
         chat_id = chat.get("id") if isinstance(chat, dict) else None
         text = message.get("text")
         if chat_id is not None and isinstance(text, str) and text.strip():
-            command, bot_reply = await handler.handle_message(text)
+            command, bot_reply = await handler.handle_message(text, chat_id=chat_id)
             await tg_client.send_message(
                 chat_id,
                 bot_reply.text,
