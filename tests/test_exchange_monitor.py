@@ -120,6 +120,50 @@ async def test_em_envia_token_csrf_extraido_del_html():
 
 
 @pytest.mark.asyncio
+async def test_em_live_maps_currency_icons_for_all_banks_and_platforms():
+    """Issue #161: las entradas en vivo de EM exponen currency_icon en memoria sin afectar persistencia."""
+    full_payload = {
+        "success": True,
+        "settings": {"date": "2026-12-28 22:12:39", "base_currency": "USD"},
+        "data": [
+            {"id": "ve-em", "name": "EM", "name_large": "Exchange Monitor", "rate": "782,74"},
+            {"id": "ve-average", "name": "Promedio", "name_large": None, "rate": "758,58"},
+            {"id": "ve-bcv", "name": "BCV", "name_large": "Banco Central de Venezuela", "rate": "700,22"},
+            {"id": "ve-binance", "name": "Binance", "name_large": "Binance", "rate": "800,00"},
+            {"id": "ve-yadio", "name": "Yadio", "name_large": "Yadio", "rate": "790,00"},
+            {"id": "ve-md", "name": "Monitor Dólar", "name_large": "Monitor Dólar", "rate": "823,99"},
+            {"id": "ve-bank-bancaribe", "name": "BanCaribe", "name_large": "BanCaribe", "rate": "701,00"},
+            {"id": "ve-bank-exterior", "name": "Banco Exterior", "name_large": "Banco Exterior", "rate": "702,00"},
+            {"id": "ve-bank-mercantil", "name": "Banco Mercantil", "name_large": "Banco Mercantil", "rate": "703,00"},
+            {"id": "ve-bank-provincial", "name": "Banco Provincial", "name_large": "Banco Provincial", "rate": "704,00"},
+            {"id": "ve-bank-banesco", "name": "Banesco", "name_large": "Banesco", "rate": "705,00"},
+            {"id": "ve-bank-bnc", "name": "BNC", "name_large": "Banco Nacional de Crédito", "rate": "706,00"},
+            {"id": "ve-bank-bvc", "name": "BVC", "name_large": "Banco Venezuelano de Crédito", "rate": "707,00"},
+            {"id": "ve-bank-instituciones", "name": "Otras Instituciones", "name_large": "Otras Instituciones", "rate": "708,00"},
+        ],
+    }
+
+    service = DollarService()
+    _mock_client(service, payload=full_payload)
+
+    live = await service.getCurrenciesByExchangeMonitor()
+    by_key = {(item["code"], item["variant"]): item["currency_icon"] for item in live["currencies"]}
+
+    assert by_key[("USD", c.VARIANT_NA)] == c.CURRENCY_ICON_URLS["USD"]
+    assert by_key[("USD", c.VARIANT_AVERAGE)] == c.CURRENCY_ICON_URLS["USD"]
+    for code, expected_url in c.EXCHANGE_MONITOR_LIVE_ICON_URLS.items():
+        assert by_key[(code, c.VARIANT_NA)] == expected_url
+        assert expected_url.startswith(c.ASSETS_BASE_URL)
+
+    raw = await service.get_raw_exchange_monitor_currencies()
+    assert len(raw["currencies"]) == 2
+    assert {(cur.code, cur.variant) for cur in raw["currencies"]} == {
+        ("USD", c.VARIANT_NA),
+        ("USD", c.VARIANT_AVERAGE),
+    }
+
+
+@pytest.mark.asyncio
 async def test_em_sin_token_lanza_parsing_error():
     """Si el HTML no trae el token CSRF, se propaga un SourceParsingError (502)."""
     service = DollarService()
