@@ -5,6 +5,21 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.1.0] - 2026-12-28
+
+_The Vercel Blob Assets & Live Icons Update. Detalle completo en [`docs/release/RELEASE_v4.1.0.md`](docs/release/RELEASE_v4.1.0.md)._
+
+### Added
+- **Assets públicos en Vercel Blob (`dolartracker-assets`)**: migrados los 9 logos de plataformas (`platforms/*.png`), 9 iconos circulares de monedas (`currencies/*.png`) y la bandera de Venezuela (`countries/ve.svg`) a URLs públicas estables sin dependencia de SDK en runtime, con migración reversible Alembic `0006_update_blob_asset_urls`, documentación en `docs/architecture/assets-blob.md` y tests en `tests/test_blob_asset_urls.py` (#75, PR #160).
+- **Campos `currency_icon` y `country_flag` en `/api/v1`**: añadidos de forma retrocompatible junto a `platform_img` en `CurrencySchema`, `CurrencyHistorySchema`, `Currency.to_dict()` y `CurrencyHistory.to_dict()` sin queries adicionales (#75, PR #160).
+- **Iconos en vivo para Exchange Monitor**: mapeo en memoria (`Constants.EXCHANGE_MONITOR_LIVE_ICON_URLS` + `_transient_currency_icon`) para las 12 entradas adicionales en vivo (`bcv`, `binance`, `yadio`, `md` → `platforms/monitor-dolar.png` y los 8 bancos venezolanos → `banks/bank-*.png`) en `GET /api/v1/venezuela/exchange-monitor` y `GET /api/v1/venezuela/all-currencies`, sin alterar la persistencia en PostgreSQL (#161, PR #164).
+
+### Changed
+- `Constants.VERSION` actualizado a `4.1.0` y eliminadas las URLs heredadas de terceros en `api/utils/constants/constants.py` (#75, PR #160).
+
+### Fixed
+- **Prioridad y cache-busting del favicon**: `/favicon.ico?v=2` pasa primero como fallback y `/favicon.png?v=2` (`192×192`) después en `api/utils/html/head_links.py` y `api/openapi/swagger_theme.py`, asegurando que Chromium/Safari muestren el icono de alta resolución en `/`, `/docs`, `/redoc` y `/health/ui` (PR #164).
+
 ## [4.0.1] - 2026-12-28
 
 _The Post-Release Fixes & Hardening Patch. Detalle completo en [`docs/release/RELEASE_v4.0.1.md`](docs/release/RELEASE_v4.0.1.md)._
@@ -238,6 +253,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.2.0...v4.0.0
 [3.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.1.0...v3.2.0
