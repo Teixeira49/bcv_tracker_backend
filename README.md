@@ -171,6 +171,13 @@ Las principales librerías utilizadas en este proyecto son:
    # Bot de Telegram (opcionales en local; requeridas para webhook y alertas Telegram):
    # TELEGRAM_BOT_TOKEN=123456:telegram_bot_token_placeholder
    # TELEGRAM_WEBHOOK_SECRET=telegram_webhook_secret_placeholder
+
+   # Proxy HTTP opcional exclusivo para scrapers HTML (BCV y Exchange Monitor; #53).
+   # Compatible con cualquier proxy HTTP estándar (ej. Webshare.io Free Tier: 1 GB/mes sin tarjeta).
+   # Kill-switch instantáneo: déjalo en false para desactivar por completo.
+   # SCRAPING_PROXY_ENABLED=false
+   # SCRAPING_PROXY_URL=http://usuario:password@proxy.example.com:80
+   # SCRAPING_PROXY_MODE=fallback  # fallback (directo primero) | always (siempre proxy)
    ```
    > Si despliegas en Vercel, configura `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (y `UPDATE_API_KEY` si quieres disparos manuales) tanto en **Production** como en **Preview** para habilitar `PUT /api/v1/venezuela/update-currencies`.
    >
