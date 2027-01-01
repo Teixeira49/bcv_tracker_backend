@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from api.core.logging.logger import get_logger
 from api.core.telegram.admin import is_admin_chat_id
-from api.models.market_request import MarketMode, MarketName, MarketSelection, PLATFORM_BY_MARKET
+from api.schemas.market_request import MarketMode, MarketName, MarketSelection, PLATFORM_BY_MARKET
 from api.services import provider_health_service
 from api.utils.constants.constants import Constants as c
 

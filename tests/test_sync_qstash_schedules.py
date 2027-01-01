@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from api.models.market_request import DB_MODES, MarketSelection
+from api.schemas.market_request import DB_MODES, MarketSelection
 from api.utils.constants.constants import Constants as c
 from scripts import sync_qstash_schedules as sync_script
 

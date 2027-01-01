@@ -16,7 +16,7 @@ import api.main as main
 import api.services.bd_service as bd_service
 from api.core.errors.exceptions import SourceEmptyError, SourceTimeoutError
 from api.models.bd_currency import Base, Currency, Platform
-from api.models.market_request import MarketMode, MarketName, PLATFORM_BY_MARKET
+from api.schemas.market_request import MarketMode, MarketName, PLATFORM_BY_MARKET
 from api.utils.constants.constants import Constants as c
 
 

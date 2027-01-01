@@ -8,7 +8,7 @@ from api.core.client.http_client import HttpClient, _scraping_proxy_config
 from api.core.errors.exceptions import SourceEmptyError, SourceParsingError
 from api.core.logging.logger import get_logger
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.core.config.config import get_settings
 from api.providers.base import BaseRateProvider, ProviderMetadata, RawDatedRates
 from api.utils.constants.constants import Constants as c

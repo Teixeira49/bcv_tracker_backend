@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from typing import Dict, List
-from api.models.schemas import BaseResponse, CurrencySchema, BcvResponseData, AllCurrenciesResponseData, UpdateCurrenciesResponseData, ErrorResponse
-from api.models.market_request import ALLOWED_MODES, DB_MODES, MarketMode, MarketName, MarketSelection
+from api.schemas.schemas import BaseResponse, CurrencySchema, BcvResponseData, AllCurrenciesResponseData, UpdateCurrenciesResponseData, ErrorResponse
+from api.schemas.market_request import ALLOWED_MODES, DB_MODES, MarketMode, MarketName, MarketSelection
 
 from api.core.alerts import AlertEvent, dispatch_alert
 from api.core.auth.rate_limit import enforce_write_rate_limit

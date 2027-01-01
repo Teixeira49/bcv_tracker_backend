@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from api.services.dollar_services import DollarService
-from api.models.market_request import MarketName, MarketMode, MarketSelection
+from api.schemas.market_request import MarketName, MarketMode, MarketSelection
 from api.utils.constants.constants import Constants as c
 
 
