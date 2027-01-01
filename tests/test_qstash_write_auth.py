@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core import dependencies
 import api.core.auth.write_auth as write_auth
 import api.main as main

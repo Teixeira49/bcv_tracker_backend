@@ -8,7 +8,7 @@ import uuid
 from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core import dependencies
 from api.core.alerts import AlertEvent, TelegramAlertChannel
 from api.core.logging.logger import (

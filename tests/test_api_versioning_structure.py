@@ -12,8 +12,8 @@ from fastapi import FastAPI
 
 from api.router.v1 import router as v1_router
 from api.controller.alerts_controller import router as alerts_router
-from api.controller.history_controller import router as history_router
-from api.controller.venezuela_controller import router as venezuela_router
+from api.controller.venezuela import router as venezuela_router
+from api.controller.venezuela.history import router as history_router
 from api.utils.constants.constants import Constants as c
 import api.main as main
 

@@ -14,7 +14,7 @@ from starlette.requests import Request
 
 import api.controller.telegram_controller as tg_ctrl
 from api.core import dependencies
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core.alerts import (
     AlertDispatcher,
     AlertEvent,
@@ -253,14 +253,16 @@ def test_ttl_cache_singleflight_isolates_event_loops():
 
 
 def test_venezuela_controller_has_no_direct_live_rate_cache_usage():
-    """venezuela_controller.py no importa ni referencia live_rate_cache directamente."""
-    controller_path = (
+    """Ningún sub-router en api/controller/venezuela/ importa ni usa live_rate_cache."""
+    controller_dir = (
         Path(__file__).resolve().parent.parent
         / "api"
         / "controller"
-        / "venezuela_controller.py"
+        / "venezuela"
     )
-    source = controller_path.read_text(encoding="utf-8")
+    py_files = sorted(controller_dir.glob("*.py"))
+    assert py_files
+    source = "\n".join(p.read_text(encoding="utf-8") for p in py_files)
     tree = ast.parse(source)
     names = {
         node.id for node in ast.walk(tree) if isinstance(node, ast.Name)

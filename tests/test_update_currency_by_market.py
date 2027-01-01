@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core import dependencies
 import api.core.auth.write_auth as write_auth
 import api.main as main

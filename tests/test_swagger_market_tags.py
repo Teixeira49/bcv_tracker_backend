@@ -3,7 +3,7 @@
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 import api.main as main
 from api.utils.constants.tags_metadata import tags_metadata
 

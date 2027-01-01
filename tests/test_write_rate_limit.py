@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core import dependencies
 import api.main as main
 from api.core.auth import rate_limit as rl_module
