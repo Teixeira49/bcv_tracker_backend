@@ -63,11 +63,11 @@ api/
 │   └── v1.py
 ├── controller/                  # Capa de presentación HTTP (APIRouter delgados, 0 lógica de negocio)
 │   ├── venezuela/               # Sub-routers de país ensamblados por __init__.py
-│   │   ├── __init__.py          # APIRouter(prefix="/venezuela")
+│   │   ├── __init__.py          # APIRouter() que incluye live, sync e history
 │   │   ├── responses.py         # Helpers DRY para bloques OpenAPI responses={}
-│   │   ├── live.py              # Endpoints GET de lectura en vivo por fuente
-│   │   ├── sync.py              # PUT /update-currencies*, POST /saved-currencies
-│   │   └── history.py           # GET /history
+│   │   ├── live.py              # APIRouter(prefix="/venezuela") — GET en vivo por fuente
+│   │   ├── sync.py              # APIRouter(prefix="/venezuela") — PUT /update-currencies*, POST /saved-currencies
+│   │   └── history.py           # APIRouter(prefix="/venezuela") — GET /history
 │   ├── settings_controller.py
 │   ├── alerts_controller.py
 │   ├── health_controller.py
