@@ -19,6 +19,7 @@ from api.models.bd_currency import (
     CurrencyType,
     Platform,
 )
+from api.models.bd_provider_health import ProviderHealth  # noqa: F401 - registra la tabla en Base.metadata
 from api.models.bd_setting import AppSetting  # noqa: F401 - registra la tabla en Base.metadata
 from api.utils.constants.constants import Constants
 from api.utils.helpers.helper import Helper

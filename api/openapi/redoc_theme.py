@@ -19,7 +19,11 @@ def get_custom_redoc_html(app):
                 "primary": THEME_V2_COLORS["text_primary"],          # Texto central principal legible
                 "secondary": THEME_V2_COLORS["text_muted"]           # Texto de descripción/metadatos
             },
-            "tonal": { "neutral": THEME_V2_COLORS["text_secondary"] }
+            "border": {
+                "dark": THEME_V2_COLORS["primary_main"],
+                "light": THEME_V2_COLORS["surface_panel"]
+            },
+            "tonalOffset": 0.2
         },
         "sidebar": {
             "backgroundColor": THEME_V2_COLORS["surface_card"],      # Color oscuro del menú
@@ -68,14 +72,36 @@ def get_custom_redoc_html(app):
     </head>
     <body>
         <div id="redoc-container"></div>
-        <script src="https://cdn.redoc.ly/redoc/latest/bundles/redoc.standalone.js"></script>
+        <script src="https://cdn.redoc.ly/redoc/v2.2.0/bundles/redoc.standalone.js"></script>
         <script>
-            // Iniciamos Redoc. El segundo parámetro recibe las opciones, donde debe viajar el 'theme'
-            Redoc.init(
-                "{app.openapi_url}",
-                {{ theme: {json.dumps(theme_obj)} }},
-                document.getElementById('redoc-container')
-            );
+            (function initRedoc() {{
+                var container = document.getElementById('redoc-container');
+                function mount() {{
+                    if (typeof Redoc === 'undefined' || !container) {{
+                        if (container) {{
+                            container.innerHTML = '<div style="padding:2rem;color:#FFFFFF;font-family:system-ui,sans-serif;"><h2>No se pudo cargar ReDoc</h2><p>Verifica la conexión o visita <a href="/docs" style="color:#39E079;">/docs</a>.</p></div>';
+                        }}
+                        return;
+                    }}
+                    try {{
+                        Redoc.init(
+                            "{app.openapi_url}",
+                            {{ theme: {json.dumps(theme_obj)} }},
+                            container
+                        );
+                    }} catch (err) {{
+                        container.innerHTML = '<div style="padding:2rem;color:#FFFFFF;font-family:system-ui,sans-serif;"><h2>Error renderizando la documentación</h2><p>Puedes usar <a href="/docs" style="color:#39E079;">/docs</a> como alternativa.</p></div>';
+                        if (window.console && console.error) {{
+                            console.error('ReDoc.init failed:', err);
+                        }}
+                    }}
+                }}
+                if (document.readyState === 'loading') {{
+                    document.addEventListener('DOMContentLoaded', mount);
+                }} else {{
+                    mount();
+                }}
+            }})();
         </script>
     </body>
     </html>

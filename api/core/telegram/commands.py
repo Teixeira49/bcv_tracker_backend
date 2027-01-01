@@ -1,11 +1,14 @@
 """Comandos, teclados inline, paginación y formateo HTML para el bot de Telegram."""
 
 from dataclasses import dataclass
+import asyncio
 import html
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from api.core.logging.logger import get_logger
+from api.core.telegram.admin import is_admin_chat_id
 from api.models.market_request import MarketMode, MarketName, MarketSelection, PLATFORM_BY_MARKET
+from api.services import provider_health_service
 from api.utils.constants.constants import Constants as c
 
 if TYPE_CHECKING:
@@ -156,14 +159,66 @@ def _btn(text: str, callback_data: str) -> Dict[str, str]:
     return {"text": text, "callback_data": callback_data}
 
 
-def build_main_menu_keyboard() -> Dict[str, Any]:
-    """Teclado inline principal de DolarTracker."""
+def build_main_menu_keyboard(is_admin: bool = False) -> Dict[str, Any]:
+    """Teclado inline principal de DolarTracker (botón de salud solo para admins)."""
+    rows = [
+        [_btn("📊 Todas las tasas", "rates:all:1"), _btn("💵 Dólar por fuente", "rates:usd:1")],
+        [_btn("🏦 Elegir mercado", "menu:markets"), _btn("❓ Ayuda", "menu:help")],
+    ]
+    if is_admin:
+        rows.append([_btn("🩺 Salud proveedores", "admin:health")])
+    return {"inline_keyboard": rows}
+
+
+def build_admin_health_keyboard() -> Dict[str, Any]:
+    """Teclado inline exclusivo de administrador para refrescar salud de proveedores."""
     return {
         "inline_keyboard": [
-            [_btn("📊 Todas las tasas", "rates:all:1"), _btn("💵 Dólar por fuente", "rates:usd:1")],
-            [_btn("🏦 Elegir mercado", "menu:markets"), _btn("❓ Ayuda", "menu:help")],
+            [_btn("🔄 Refrescar", "admin:health"), _btn("⬅️ Menú", "menu:home")],
         ]
     }
+
+
+def format_providers_health_message(snapshot: Dict[str, Any]) -> str:
+    """Formatea el snapshot de ``provider_health`` en HTML compacto para Telegram."""
+    badge_by_status = {
+        "ok": "🟢",
+        "degraded": "🟡",
+        "down": "🔴",
+        "unknown": "⚪",
+    }
+    overall = str(snapshot.get("overall_status") or "unknown").lower()
+    overall_badge = badge_by_status.get(overall, "⚪")
+    stale = bool(snapshot.get("stale"))
+    last_updated = html.escape(str(snapshot.get("last_updated_at") or "nunca"))
+
+    lines = [
+        "🩺 <b>DolarTracker | Salud de proveedores</b>",
+        f"Estado global: {overall_badge} <b>{html.escape(overall.upper())}</b>"
+        + (" • ⚠️ <b>STALE</b>" if stale else ""),
+        f"Última actualización: <code>{last_updated}</code>",
+        "",
+    ]
+
+    for item in snapshot.get("providers", []):
+        st = str(item.get("status") or "unknown").lower()
+        badge = badge_by_status.get(st, "⚪")
+        name = html.escape(str(item.get("provider") or item.get("market_key") or "N/D"))
+        extras: List[str] = []
+        if item.get("last_error_category") and st != "ok":
+            extras.append(html.escape(str(item["last_error_category"])))
+        if item.get("last_http_status") and st != "ok":
+            extras.append(f"HTTP {item['last_http_status']}")
+        failures = int(item.get("consecutive_failures") or 0)
+        if failures > 0:
+            extras.append(f"fallos={failures}")
+        latency = item.get("last_latency_ms")
+        if isinstance(latency, int) and st == "ok":
+            extras.append(f"{latency}ms")
+        suffix = f" ({', '.join(extras)})" if extras else ""
+        lines.append(f"{badge} <b>{name}</b>: {html.escape(st)}{suffix}")
+
+    return "\n".join(lines)[:MAX_TELEGRAM_MESSAGE_LENGTH]
 
 
 def build_markets_keyboard() -> Dict[str, Any]:
@@ -482,15 +537,42 @@ class TelegramCommandHandler:
         )
         return BotReply(text, build_market_detail_keyboard(canonical_key), callback_toast=toast)
 
-    async def handle_message(self, text: str) -> Tuple[Optional[str], BotReply]:
+    async def _build_admin_health_reply(
+        self, toast: Optional[str] = None
+    ) -> BotReply:
+        try:
+            snapshot = await asyncio.to_thread(
+                provider_health_service.get_providers_health_snapshot
+            )
+        except Exception:
+            logger.exception("Error consultando salud de proveedores desde Telegram")
+            return BotReply(
+                "⚠️ No se pudo consultar el estado de salud en este momento.",
+                build_admin_health_keyboard(),
+                callback_toast="Error consultando salud",
+            )
+        return BotReply(
+            format_providers_health_message(snapshot),
+            build_admin_health_keyboard(),
+            callback_toast=toast,
+        )
+
+    async def handle_message(
+        self, text: str, chat_id: Any = None
+    ) -> Tuple[Optional[str], BotReply]:
         """Procesa un comando o mensaje y retorna ``(command, BotReply)``."""
         command, args = parse_command(text)
+        is_admin = await is_admin_chat_id(chat_id)
 
         if command == "/start":
-            return "/start", BotReply(WELCOME_MESSAGE, build_main_menu_keyboard())
+            return "/start", BotReply(
+                WELCOME_MESSAGE, build_main_menu_keyboard(is_admin=is_admin)
+            )
 
         if command == "/help":
-            return "/help", BotReply(HELP_MESSAGE, build_main_menu_keyboard())
+            return "/help", BotReply(
+                HELP_MESSAGE, build_main_menu_keyboard(is_admin=is_admin)
+            )
 
         if command == "/tasas":
             return "/tasas", await self._build_all_rates_reply(page=1)
@@ -505,25 +587,48 @@ class TelegramCommandHandler:
                 return "/mercado", BotReply(_MERCADO_USAGE_MESSAGE, build_markets_keyboard())
             return "/mercado", await self._build_market_reply(market)
 
-        return command, BotReply(FALLBACK_MESSAGE, build_main_menu_keyboard())
+        if command == "/salud" and is_admin:
+            return "/salud", await self._build_admin_health_reply()
 
-    async def handle_text(self, text: str) -> Tuple[Optional[str], str]:
+        return command, BotReply(
+            FALLBACK_MESSAGE, build_main_menu_keyboard(is_admin=is_admin)
+        )
+
+    async def handle_text(self, text: str, chat_id: Any = None) -> Tuple[Optional[str], str]:
         """Wrapper compatible que retorna únicamente ``(command, html_reply)``."""
-        command, reply = await self.handle_message(text)
+        command, reply = await self.handle_message(text, chat_id=chat_id)
         return command, reply.text
 
-    async def handle_callback(self, callback_data: str) -> Tuple[str, BotReply]:
+    async def handle_callback(
+        self, callback_data: str, chat_id: Any = None
+    ) -> Tuple[str, BotReply]:
         """Resuelve ``callback_data`` bajo lista blanca estricta sin reflejar el input."""
         raw = (callback_data or "").strip()
+        is_admin = await is_admin_chat_id(chat_id)
 
         if raw == "menu:home":
-            return "menu:home", BotReply(WELCOME_MESSAGE, build_main_menu_keyboard())
+            return "menu:home", BotReply(
+                WELCOME_MESSAGE, build_main_menu_keyboard(is_admin=is_admin)
+            )
 
         if raw == "menu:markets":
             return "menu:markets", BotReply(MARKETS_MENU_MESSAGE, build_markets_keyboard())
 
         if raw == "menu:help":
-            return "menu:help", BotReply(HELP_MESSAGE, build_main_menu_keyboard())
+            return "menu:help", BotReply(
+                HELP_MESSAGE, build_main_menu_keyboard(is_admin=is_admin)
+            )
+
+        if raw == "admin:health":
+            if not is_admin:
+                return "callback:unknown", BotReply(
+                    FALLBACK_MESSAGE,
+                    build_main_menu_keyboard(is_admin=False),
+                    callback_toast="Opción no disponible",
+                )
+            return "admin:health", await self._build_admin_health_reply(
+                toast="Salud actualizada"
+            )
 
         if raw.startswith("rates:all:"):
             page = _parse_page_arg(raw.split(":", 2)[2])
@@ -548,6 +653,6 @@ class TelegramCommandHandler:
 
         return "callback:unknown", BotReply(
             WELCOME_MESSAGE,
-            build_main_menu_keyboard(),
+            build_main_menu_keyboard(is_admin=is_admin),
             callback_toast="Opción no disponible",
         )

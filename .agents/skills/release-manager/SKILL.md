@@ -7,7 +7,7 @@ description: Automatiza de forma consistente el ciclo completo de lanzamiento de
 
 Skill operativa para gestionar el ciclo completo de releases de **DolarTracker Backend**, alineada con `.agents/rules/release-versioning.md`, `.agents/rules/commit-convention.md` y `.claude/pr-config.json`.
 
-> **Principio rector:** Nunca publiques un release, crees tags ni modifiques `main` desde código sin mergear o sin confirmación explícita del usuario. El historial real de PRs aprobados/mergeados y commits es la fuente de verdad.
+> **Principio rector:** Nunca publiques un release, crees tags ni modifiques `main` directamente desde código sin mergear o sin confirmación explícita del usuario. Está **estrictamente prohibido** ejecutar `git push origin main` directo o `git push --force origin main`: todo cambio hacia `main` debe entrar exclusivamente mediante un Pull Request con checks de CI (`pytest`) en verde y aprobación explícita del usuario. El historial real de PRs aprobados/mergeados y commits es la fuente de verdad.
 
 ---
 
@@ -173,7 +173,8 @@ Usa como plantilla de tono y estructura `docs/release/RELEASE_v3.1.0.md` y `docs
 3. **Commit de artefactos de release:**
    Usa el formato de `.agents/rules/commit-convention.md` (ej. `📝 docs(release): prepare vX.Y.Z release notes and changelog` o `🔧 chore(release): bump version to vX.Y.Z`).
 4. **Integración a `main` (`productionBranch`):**
-   - Integra los cambios aprobados en `main` (vía PR hacia `main` o merge aprobado según flujo del repo) y verifica que el CI en `main` pase al 100%.
+   - **Prohibido** hacer `git push origin main` directo o `git push --force origin main` (incluso para artefactos de release).
+   - Abre siempre un Pull Request hacia `main` desde la rama de release/promoción y espera a que el check obligatorio de CI (`pytest` en `.github/workflows/tests.yml`) esté en verde **y** a la aprobación explícita del usuario antes de mergear, crear tags o publicar GitHub Releases.
 5. **Creación de tag y GitHub Release según `triggerMode` (`.claude/pr-config.json`):**
    - **`manual`**: **no** hagas push de tags ni ejecutes `gh release create`. Informa al usuario las rutas modificadas (`api/utils/constants/constants.py`, `CHANGELOG.md`, `docs/release/RELEASE_vX.Y.Z.md`) y los comandos sugeridos.
    - **`ask`**: muestra en el chat la versión confirmada, la entrada de `CHANGELOG.md`, el resumen/ruta de `docs/release/RELEASE_vX.Y.Z.md`, el tag `vX.Y.Z` y la rama destino `main`, y **espera aprobación escrita explícita** antes de ejecutar:

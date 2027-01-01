@@ -29,10 +29,21 @@ class ExchangeMonitorProvider(BaseRateProvider):
         has_source_date=True,
     )
 
+    @staticmethod
+    def _should_retry_via_proxy(exc: BaseException) -> bool:
+        """Reintenta vía proxy ante bloqueos HTTP/red y ante challenges o respuestas vacías."""
+        if HttpClient.should_retry_via_proxy(exc):
+            return True
+        return isinstance(exc, (SourceParsingError, SourceEmptyError))
+
     async def _run_csrf_handshake(self, proxy_url: Optional[str] = None) -> Dict[str, Any]:
         """Ejecuta GET HTML + POST JSON compartiendo ``PHPSESSID`` en un cliente efímero."""
         client_kwargs: Dict[str, Any] = {
-            "headers": {"User-Agent": c.EM_USER_AGENT},
+            "headers": {
+                "User-Agent": c.EM_USER_AGENT,
+                "Accept": c.EM_PAGE_ACCEPT,
+                "Accept-Language": c.EM_ACCEPT_LANGUAGE,
+            },
             "follow_redirects": True,
         }
         if proxy_url:
@@ -91,7 +102,7 @@ class ExchangeMonitorProvider(BaseRateProvider):
             if (
                 proxy_url
                 and proxy_mode == "fallback"
-                and HttpClient.should_retry_via_proxy(exc)
+                and self._should_retry_via_proxy(exc)
             ):
                 logger.warning(
                     "Scraping directo de Exchange Monitor falló (%s); reintentando vía proxy configurado.",
