@@ -1,3 +1,4 @@
+from api.db import session as db_session
 """Issue #113: sistema de alertas por correo (Resend HTTP API) y cooldown anti-spam."""
 
 import json
@@ -35,7 +36,7 @@ def isolated_alerts_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(settings_service, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:

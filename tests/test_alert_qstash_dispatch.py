@@ -1,3 +1,4 @@
+from api.db import session as db_session
 """Tests para Issue #149: despacho asíncrono de alertas vía QStash y envío paralelo."""
 
 import asyncio
@@ -49,7 +50,7 @@ def isolated_alerts_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(settings_service, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     alert_dispatcher.reset_cooldowns()
     try:
         yield TestingSessionLocal

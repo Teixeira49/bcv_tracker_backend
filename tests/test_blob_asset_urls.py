@@ -13,7 +13,9 @@ from sqlalchemy.pool import StaticPool
 
 import api.main as main
 from api.models.bd_currency import Base, Country, CurrencyType, Platform
-import api.services.bd_service as bd_service
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
 
@@ -32,8 +34,7 @@ def isolated_blob_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     return engine, factory
 
 
@@ -67,7 +68,7 @@ def test_ensure_reference_catalog_seeds_blob_urls(isolated_blob_db):
     _, factory = isolated_blob_db
     session = factory()
     try:
-        bd_service.ensure_reference_catalog(session)
+        db_seed.ensure_reference_catalog(session)
         session.commit()
 
         platforms = session.query(Platform).all()
@@ -89,7 +90,7 @@ def test_ensure_reference_catalog_seeds_blob_urls(isolated_blob_db):
 def test_saved_currencies_and_history_expose_blob_urls(isolated_blob_db):
     """saved-currencies y history devuelven platform_img, currency_icon y country_flag."""
     service = DollarService()
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD",
             "Dólar",

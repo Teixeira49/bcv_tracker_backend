@@ -1,6 +1,5 @@
 """Clasificación de errores, estado persistente y alertas consolidadas por proveedor (issue #170)."""
 
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -17,10 +16,15 @@ from api.core.errors.exceptions import (
     SourceUnavailableError,
 )
 from api.core.logging.logger import get_logger
+from api.db.repositories.provider_health_repository import (
+    add_provider_health,
+    get_all_provider_health,
+    get_provider_health_by_keys,
+)
+from api.db.session import session_scope
 from api.models.bd_provider_health import ProviderHealth
 from api.schemas.market_request import MarketName, PLATFORM_BY_MARKET
 from api.services import settings_service
-from api.services.bd_service import SessionLocal
 
 logger = get_logger("services.provider_health")
 
@@ -165,23 +169,6 @@ def _display_name(market_key: str) -> str:
         return market_key
 
 
-@contextmanager
-def _session_scope(session: Optional[Session] = None, *, commit: bool = False):
-    owns_session = session is None
-    db = session if session is not None else SessionLocal()
-    try:
-        yield db
-        if owns_session and commit:
-            db.commit()
-    except Exception:
-        if owns_session and commit:
-            db.rollback()
-        raise
-    finally:
-        if owns_session:
-            db.close()
-
-
 def record_update_outcomes(
     outcomes: Sequence[ProviderOutcome],
     *,
@@ -199,19 +186,14 @@ def record_update_outcomes(
     recovered_items: List[Dict[str, Any]] = []
     states: List[Dict[str, Any]] = []
 
-    with _session_scope(session, commit=True) as db:
+    with session_scope(session, commit=True) as db:
         effective_cooldown = (
             max(0, int(cooldown_seconds))
             if cooldown_seconds is not None
             else _resolve_cooldown_seconds(session=db)
         )
         market_keys = [outcome.market_key for outcome in outcomes]
-        existing_rows = {
-            row.market_key: row
-            for row in db.query(ProviderHealth)
-            .filter(ProviderHealth.market_key.in_(market_keys))
-            .all()
-        }
+        existing_rows = get_provider_health_by_keys(db, market_keys)
 
         for outcome in outcomes:
             row = existing_rows.get(outcome.market_key)
@@ -222,7 +204,7 @@ def record_update_outcomes(
                     consecutive_failures=0,
                     updated_at=current_time,
                 )
-                db.add(row)
+                add_provider_health(db, row)
                 existing_rows[outcome.market_key] = row
 
             if outcome.ok:
@@ -323,11 +305,8 @@ def get_providers_health_snapshot(
     current_time = _ensure_aware_utc(now) or datetime.now(timezone.utc)
     stale_seconds = max(1, int(stale_after_hours)) * 3600
 
-    with _session_scope(session) as db:
-        rows = {
-            row.market_key: row
-            for row in db.query(ProviderHealth).all()
-        }
+    with session_scope(session) as db:
+        rows = get_all_provider_health(db)
 
     providers: List[Dict[str, Any]] = []
     latest_updated_at: Optional[datetime] = None

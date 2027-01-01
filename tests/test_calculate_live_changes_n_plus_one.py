@@ -13,7 +13,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from api.models.bd_currency import Base, Currency
-import api.services.bd_service as bd_service
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
 
@@ -28,12 +30,11 @@ def seeded_session_factory(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
 
     seed = factory()
     try:
-        catalog = bd_service.ensure_reference_catalog(seed)
+        catalog = db_seed.ensure_reference_catalog(seed)
         seed.add_all([
             Currency(
                 country_code="VE",
