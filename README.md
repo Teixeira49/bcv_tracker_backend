@@ -10,11 +10,15 @@ El **BCV Tracker Backend** es una API RESTful desarrollada con **FastAPI** que a
 
 ## ✨ Features del Proyecto
 
-- **Monitoreo Multi-fuente**: Obtiene tasas de:
+- **Monitoreo Multi-fuente (9 proveedores)**: Obtiene tasas de:
   - **BCV (Banco Central de Venezuela)**: Raspado (scraping) directo del sitio oficial.
-  - **Binance P2P**: Tasas promedio de compra y venta para USDT y USDC.
-  - **Bybit P2P**: Tasas de compra y venta para USDT y USDC (con degradación elegante por par).
   - **Yadio.io**: Tasas de mercado paralelo y criptomonedas.
+  - **Binance P2P**: Tasas de compra y venta (y promedio) para USDT y USDC.
+  - **Bybit P2P**: Tasas de compra y venta (y promedio) para USDT y USDC (con degradación elegante por par).
+  - **OKX P2P**: Tasas de compra y venta (y promedio) para USDT y USDC.
+  - **Bitget P2P**: Tasas de compra y venta (y promedio) para USDT y USDC.
+  - **Airtm**: Tasas de compra y venta (y promedio) del dólar (USD/VES).
+  - **DolarAPI**: Agregador del dólar oficial y paralelo (USD/VES).
   - **Exchange Monitor**: Agregador de mercados. Como el sitio renderiza las tasas por JavaScript, se resuelve con un scraping híbrido (token CSRF del HTML + endpoint de datos JSON); se expone su valor propio, el promedio estimado y los mercados que reporta.
 - **Procesamiento Concurrente**: Utiliza `asyncio` y `httpx` para realizar múltiples peticiones en paralelo, garantizando tiempos de respuesta ultrarrápidos.
 - **Persistencia de Datos e Histórico**: Integración con PostgreSQL (via SQLAlchemy) con doble modelo: tabla `currencies` como snapshot vigente de lectura rápida y tabla append-only `currency_history` para la serie temporal completa (calculando variaciones ROC - Rate of Change y consultable vía `GET /api/v1/venezuela/history` con filtros y paginación).
@@ -24,44 +28,43 @@ El **BCV Tracker Backend** es una API RESTful desarrollada con **FastAPI** que a
 
 ## 🏗️ Arquitectura del Proyecto
 
-El proyecto sigue una arquitectura limpia dividida en capas para facilitar su mantenimiento y escalabilidad:
+El proyecto adopta **Arquitectura por Capas Técnicas (Layered Architecture)** con dirección estricta de dependencias (ver [`docs/architecture/layered-architecture.md`](docs/architecture/layered-architecture.md) y la estrategia de versionado en [`docs/architecture/api-versioning.md`](docs/architecture/api-versioning.md)):
 
-- **Controllers**: Manejan las peticiones HTTP y la definición de rutas.
-- **Services**: Contienen la lógica de negocio (scraping, cálculos, integración con APIs externas).
-- **Models**: Definen la estructura de los datos (Pydantic para validación y SQLAlchemy para la BD).
-- **Core/Utils**: Funcionalidades transversales como clientes HTTP, constantes y helpers.
+- **`api/router/`**: Dueño del versionado de la API (`v1.py`, futuro `v2.py`).
+- **`api/controller/`**: Capa de presentación HTTP delgada (`APIRouter`, cero lógica de negocio). El dominio Venezuela se divide en sub-routers bajo `api/controller/venezuela/` (`live.py`, `sync.py`, `history.py`, `responses.py`).
+- **`api/services/`**: Lógica de negocio y orquestación (`dollar_services.py`, `provider_health_service.py`, `settings_service.py`).
+- **`api/providers/`**: Adaptadores de las 9 fuentes externas bajo `BaseRateProvider` y `ProviderRegistry`, autocontenidos (resuelven sus propias URLs desde `get_settings()`).
+- **`api/db/`**: Infraestructura de persistencia (`session.py`, `seed.py`) y repositorios concretos SQLAlchemy (`repositories/currency_repository.py`, `repositories/provider_health_repository.py`).
+- **`api/models/`**: Únicamente modelos ORM de SQLAlchemy (`bd_currency.py`, `bd_provider_health.py`, `bd_setting.py`).
+- **`api/schemas/`**: Únicamente contratos Pydantic/DTOs (`schemas.py`, `setting_schemas.py`, `market_request.py`).
+- **`api/core/`**: Infraestructura transversal (`dependencies.py` como Composition Root, `config/`, `client/`, `cache/`, `alerts/`, `telegram/`, `auth/`, `errors/`, `logging/`, `middleware/`, `response/`).
+- **`api/openapi/` y `api/utils/`**: Temas Swagger/ReDoc, constantes centralizadas, helpers puros y plantillas HTML.
 
 ### Diagrama de Arquitectura
 
 ```mermaid
-graph TD
-    User(["App Mobile / Cliente"]) --> API["FastAPI Entry Point Limpio"]
-    
-    API --> DollarController["Dollar Controller"]
-    API --> DocsController["Docs Controller"]
-    API --> HealthController["Health Controller"]
-    
-    DollarController --> DollarService["Dollar Service"]
-    
-    subgraph Core_Business ["Lógica de Negocio"]
-        DollarService --> Scraper["BCV Scraper"]
-        DollarService --> BinanceAPI["Binance API"]
-        DollarService --> BybitAPI["Bybit API"]
-        DollarService --> YadioAPI["Yadio API"]
-        DollarService --> EMScraper["Exchange Monitor (CSRF + JSON)"]
-        DollarService --> DB_Service["Database Service"]
-        DB_Service --> Postgres[("PostgreSQL DB")]
-    end
-    
-    subgraph UI_Docs ["Interfaces y Documentación"]
-        DocsController --> SwaggerUI["Swagger UI - Dark Theme"]
-        DocsController --> ReDocUI["ReDoc UI - Custom Theme"]
-    end
-    
-    subgraph Monitoreo ["Estado del Sistema"]
-        HealthController --> HealthUI["Health Check HTML"]
-        HealthController --> HealthJSON["Health Status JSON"]
-    end
+flowchart TD
+    Client(["App Mobile / Cliente / QStash"]) --> Main["api/main.py + Composition Root (api/core/dependencies.py)"]
+    Main --> RouterV1["api/router/v1.py (/api/v1)"]
+    Main --> Docs["docs_controller.py (/docs, /redoc)"]
+    Main --> Health["health_controller.py (/health, /health/ready, /health/providers)"]
+    Main --> Telegram["telegram_controller.py (/telegram/webhook)"]
+
+    RouterV1 --> Venezuela["api/controller/venezuela/ (live, sync, history)"]
+    RouterV1 --> SettingsCtrl["settings_controller.py"]
+    RouterV1 --> AlertsCtrl["alerts_controller.py"]
+
+    Venezuela --> DollarService["api/services/dollar_services.py"]
+    Health --> HealthService["api/services/provider_health_service.py"]
+    SettingsCtrl --> SettingsService["api/services/settings_service.py"]
+
+    DollarService --> Providers["api/providers/ (BCV, Yadio, Binance, Bybit, OKX, Bitget, Airtm, DolarAPI, Exchange Monitor)"]
+    DollarService --> CurrencyRepo["api/db/repositories/currency_repository.py"]
+    HealthService --> HealthRepo["api/db/repositories/provider_health_repository.py"]
+    SettingsService --> Session["api/db/session.py"]
+    CurrencyRepo --> Session
+    HealthRepo --> Session
+    Session --> Postgres[("PostgreSQL (Neon)")]
 ```
 
 ## 📦 Dependencias Requeridas
@@ -181,11 +184,11 @@ Las principales librerías utilizadas en este proyecto son:
    ```
    > Si despliegas en Vercel, configura `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` (y `UPDATE_API_KEY` si quieres disparos manuales) tanto en **Production** como en **Preview** para habilitar `PUT /api/v1/venezuela/update-currencies`.
    >
-   > **Pool de conexiones en Vercel (serverless):** para PostgreSQL, `build_engine()` en `api/services/bd_service.py` configura `pool_pre_ping=True` y `NullPool` (evita conexiones muertas entre invocaciones congeladas y *cold starts*). En Neon u otro proveedor gestionado, usa la cadena de conexión con pooler (`-pooler` / PgBouncer) en `DATABASE_URL`. *(En SQLite en memoria usado por los tests locales se conserva el pool por defecto con `pool_pre_ping=True`.)*
+   > **Pool de conexiones en Vercel (serverless):** para PostgreSQL, `build_engine()` en `api/db/session.py` configura `pool_pre_ping=True` y `NullPool` (evita conexiones muertas entre invocaciones congeladas y *cold starts*). En Neon u otro proveedor gestionado, usa la cadena de conexión con pooler (`-pooler` / PgBouncer) en `DATABASE_URL`. *(En SQLite en memoria usado por los tests locales se conserva el pool por defecto con `pool_pre_ping=True`.)*
 
 5. **Inicializar / migrar el esquema**:
 
-   El esquema se gestiona con **Alembic**. La configuración vive en `alembic.ini` y las migraciones en `migrations/` (`migrations/versions/` parte de `0001_initial_schema` hasta `0004_normalize_schema_and_market_type` —catálogos normalizados `currency_types`, `countries`, `platforms` y snapshot vigente `currencies`— y `0005_add_currency_history_table` para la serie temporal append-only `currency_history`). Alembic toma la URL de la BD de la variable de entorno `DATABASE_URL` (la misma que usa la app; no se hardcodea en `alembic.ini`).
+   El esquema se gestiona con **Alembic**. La configuración vive en `alembic.ini` y las migraciones en `migrations/` (`migrations/versions/` parte de `0001_initial_schema` hasta `0004_normalize_schema_and_market_type` —catálogos normalizados `currency_types`, `countries`, `platforms` y snapshot vigente `currencies`—, `0005_add_currency_history_table` para la serie temporal append-only `currency_history`, `0006_update_blob_asset_urls` para assets públicos en Vercel Blob y `0007_add_provider_health_table` para el estado persistente de salud y cooldown por proveedor). Alembic toma la URL de la BD de la variable de entorno `DATABASE_URL` (la misma que usa la app; no se hardcodea en `alembic.ini`).
 
    **Modelo de datos e histórico (`GET /api/v1/venezuela/history`):**
    - `currencies` mantiene el **último snapshot** vigente por `(country_code, currency_id, platform_id, variant, market_type)` para lecturas rápidas.
