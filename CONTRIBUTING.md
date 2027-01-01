@@ -6,25 +6,34 @@
 
 ## 🏛️ Guía de Arquitectura
 
-El proyecto utiliza una arquitectura basada en capas (Controller-Service-Model) para separar responsabilidades. Por favor, sigue este esquema al agregar nuevas funcionalidades:
+El proyecto utiliza **Arquitectura por Capas Técnicas (Layered Architecture)** para separar responsabilidades y mantener la dirección de dependencias en un solo sentido. La decisión completa vive en [`docs/architecture/layered-architecture.md`](docs/architecture/layered-architecture.md) (complementada por [`docs/architecture/api-versioning.md`](docs/architecture/api-versioning.md)).
 
-### 1. Controllers (`api/controller/`)
-- **Responsabilidad**: Definir las rutas (endpoints), recibir parámetros y devolver respuestas.
-- **Regla**: **Cero lógica de negocio**. Los controladores solo deben llamar a los métodos correspondientes en la capa de Service.
-- **Respuesta**: Siempre utiliza el helper `api_response` para mantener un formato de JSON consistente.
+### Mapa de capas
 
-### 2. Services (`api/services/`)
-- **Responsabilidad**: Contener toda la lógica central (scraping con BeautifulSoup, integración con APIs externas, cálculos de promedios, interacción con la base de datos).
-- **Regla**: Utiliza `async` y `await` para todas las operaciones de I/O (peticiones de red o base de datos).
+| Capa | Ruta | Responsabilidad |
+|---|---|---|
+| Entrypoint y Versionado | `api/main.py`, `api/router/v1.py` | Arranque FastAPI, `lifespan`, middlewares y montaje de rutas versionadas (`/api/v1`). |
+| Controllers (HTTP) | `api/controller/` | `APIRouter` delgados (**cero lógica de negocio**). El dominio Venezuela vive en `api/controller/venezuela/` (`__init__.py`, `responses.py`, `live.py`, `sync.py`, `history.py`). Siempre responder usando `api_response`. |
+| Services | `api/services/` | Lógica de negocio y orquestación (`dollar_services.py`, `provider_health_service.py`, `settings_service.py`). **No** abren `SessionLocal()` ni escriben `session.query(...)` directos (excepción pragmática: CRUD trivial en `settings_service.py`). |
+| Providers | `api/providers/` | Adaptadores externos autocontenidos bajo `BaseRateProvider` y `ProviderRegistry`. Cada provider resuelve sus propias URLs leyendo `get_settings()`. |
+| Persistencia (`db`) | `api/db/` | `session.py` (engine, `SessionLocal`, `session_scope`, `init_db`, `check_db_ready`), `seed.py` (catálogos idempotentes) y `repositories/` (`currency_repository.py`, `provider_health_repository.py`). |
+| Modelos ORM | `api/models/` | Únicamente tablas SQLAlchemy (`bd_currency.py`, `bd_provider_health.py`, `bd_setting.py`). |
+| Esquemas Pydantic | `api/schemas/` | Únicamente DTOs de entrada/salida y enums de mercado (`schemas.py`, `setting_schemas.py`, `market_request.py`). |
+| Core / Infraestructura | `api/core/` | Composition Root (`dependencies.py`), `config/`, `client/`, `cache/`, `alerts/`, `telegram/`, `auth/`, `errors/`, `logging/`, `middleware/`, `response/`. |
+| OpenAPI y Utils | `api/openapi/`, `api/utils/` | Temas Swagger/ReDoc, constantes centralizadas (`constants.py`, `scrapping_tags.py`, `tags_metadata.py`), helpers puros y plantillas HTML. |
 
-### 3. Models (`api/models/`)
-- **Responsabilidad**: Definir la estructura de los datos.
-  - Modelos de **SQLAlchemy** para la base de datos.
-  - Esquemas de **Pydantic** para la validación de entrada/salida (si aplica).
+### Dirección obligatoria de dependencias
 
-### 4. Core & Utils (`api/core/`, `api/utils/`)
-- **Core**: Contiene clientes base (como `HttpClient`) y wrappers de respuesta.
-- **Utils**: Carpeta para constantes, etiquetas de scraping (`scrapping_tags.py`) y funciones auxiliares.
+- `controller/` **nunca** importa otro `controller/`.
+- `core/` **nunca** importa `controller/` ni `services/` (la única excepción es el Composition Root en `api/core/dependencies.py`, que cablea singletons y callbacks).
+- `providers/` **nunca** importa `services/`.
+- `services/` delega queries SQLAlchemy en `api/db/repositories/`.
+
+### Política de interfaces (`ABC` / `Protocol`)
+
+- Usa **`abc.ABC`** solo cuando existan múltiples implementaciones concretas con comportamiento compartido (ej. `BaseRateProvider`, `AlertChannel`).
+- Usa **`typing.Protocol` / `Callable`** solo para contratos estructurales mínimos en fronteras volátiles o para romper dependencias invertidas (ej. `RateCacheStore`, `RateReaderProtocol`, `SettingsLoader`).
+- **No** crees interfaces espejo 1:1 innecesarias (`IDollarService`, `ICurrencyRepository`).
 
 ---
 
@@ -32,12 +41,13 @@ El proyecto utiliza una arquitectura basada en capas (Controller-Service-Model) 
 
 Para mantener la calidad del código, sigue estas reglas:
 
-1. **Async por defecto**: Todas las operaciones que involucren peticiones externas (scraping, APIs) o base de datos deben ser asíncronas.
-2. **Inyección de Dependencias**: Si necesitas un servicio dentro de un controlador, instáncialo al inicio del archivo o usa el sistema de dependencias de FastAPI.
-3. **Manejo de Constantes**: No escribas strings "mágicos" en el código. Agrégalos a `api/utils/constants/constants.py` o al archivo correspondiente.
-4. **Scraping Limpio**: Si vas a añadir una nueva fuente de scraping, añade las clases/IDs de CSS a `api/utils/constants/scrapping_tags.py`.
-5. **Base de Datos**: Cualquier cambio en los modelos de base de datos requiere una nueva migración de Alembic (`alembic revision --autogenerate`).
-6. **Formateo**: Sigue los estándares de **PEP 8**. Se recomienda el uso de `black` o `autopep8`.
+1. **Async por defecto**: Todas las operaciones que involucren peticiones externas (scraping, APIs) o base de datos deben ser no bloqueantes (`httpx.AsyncClient`, `asyncio.to_thread` / `run_in_executor`).
+2. **Inyección de Dependencias desde el Composition Root**: No instancies singletons en `controller/`. Regístralos en `api/core/dependencies.py` y consúmelos mediante `Depends(...)`.
+3. **Acceso a datos encapsulado**: Las consultas ORM de dominio viven en `api/db/repositories/`, nunca dentro de `services/` ni `controller/`.
+4. **Manejo de Constantes**: No escribas strings "mágicos" en el código. Agrégalos a `api/utils/constants/constants.py` o al archivo correspondiente.
+5. **Scraping Limpio**: Si vas a añadir una nueva fuente de scraping, añade las clases/IDs de CSS a `api/utils/constants/scrapping_tags.py`.
+6. **Base de Datos**: Cualquier cambio en los modelos de `api/models/` requiere una nueva migración de Alembic (`alembic revision --autogenerate`).
+7. **Formateo y tipado**: Sigue **PEP 8**, agrega type hints y verifica con `mypy` y `pytest`.
 
 ---
 
@@ -85,11 +95,13 @@ El detalle completo de este flujo (con los gates de confirmación) vive en la co
 
 ## 🚀 Nuevas Fuentes de Datos
 
-Si deseas agregar un nuevo monitor de divisas:
-1. Añade los endpoints necesarios en `DollarEndpoints`.
-2. Implementa el método de extracción en `DollarService`.
-3. Si requiere persistencia, verifica que el modelo `Currency` sea compatible o actualízalo.
-4. Registra el nuevo endpoint en `DollarController`.
+Si deseas agregar un nuevo monitor de divisas (checklist completo en [`.agents/rules/add-rate-source.md`](.agents/rules/add-rate-source.md)):
+
+1. Declara la variable de entorno base en `api/core/config/config.py`, `.env.example` y `README.md`.
+2. Crea un nuevo proveedor en `api/providers/<fuente>.py` heredando de `BaseRateProvider`, resolviendo sus propias URLs desde `get_settings()`, y regístralo en `build_default_registry()` (`api/providers/__init__.py`).
+3. Añade el mercado a `MarketName` / `ALLOWED_MODES` / `PLATFORM_BY_MARKET` (`api/schemas/market_request.py`) y al catálogo de seeding en `api/db/seed.py` (más su migración Alembic si agrega datos/esquema).
+4. Expone las rutas en el sub-router correspondiente bajo `api/controller/venezuela/` (p. ej. `live.py`, con tag propio en `api/utils/constants/tags_metadata.py`) consumiendo `Depends(get_dollar_service)`.
+5. Añade tests con fixtures estáticos / `httpx.MockTransport` y verifica `venv/bin/pytest -q`.
 
 ---
 
@@ -124,6 +136,11 @@ Reglas que el asistente debe respetar en todo el flujo `issue → rama → commi
 | `database-schema-sync.md` | Sincronización entre modelos y esquema documentado |
 | `documentation-convention.md` | Todo método/endpoint/fuente nuevo nace documentado igual que el resto (docstring, OpenAPI y listas de fuentes sincronizadas) |
 | `logging-convention.md` | Obliga a usar logging estructurado (`api/core/logging/logger.py`), no `print()`, en todo `api/` (con check en CI) |
+| `add-rate-source.md` | Checklist obligatorio para integrar nuevas fuentes externas con `BaseRateProvider` y `ProviderRegistry` |
+| `alembic-migrations.md` | Convenciones para crear, nombrar y ejecutar migraciones Alembic |
+| `main-branch-protection.md` | Reglas de protección de la rama `main` (`Protect main (Production)`): prohibido push directo, force push y borrado |
+| `test-coverage.md` | Estándares de cobertura y pruebas automatizadas |
+| `write-endpoint-protection.md` | Protección obligatoria (`enforce_write_rate_limit` + `verify_write_access`) en endpoints de escritura y operativos |
 
 #### `roles/` — Expertos especializados
 Personas que orientan al asistente según el tipo de tarea:
