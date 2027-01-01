@@ -5,6 +5,29 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.2.0] - 2027-01-01
+
+_The Observability, Proxy & Protection Update. Detalle completo en [`docs/release/RELEASE_v4.2.0.md`](docs/release/RELEASE_v4.2.0.md)._
+
+### Added
+- **Proxy HTTP opcional para scrapers HTML**: soporte opt-in agnóstico de proveedor (`SCRAPING_PROXY_ENABLED`, `SCRAPING_PROXY_URL`, `SCRAPING_PROXY_MODE=fallback|always`) con kill-switch desactivado por defecto y alcance exclusivo a BCV y Exchange Monitor, validado en producción contra Webshare.io Free Tier (#53, PR #168).
+- **Salud persistente por proveedor y alertas consolidadas**: clasificador de errores (`blocked` 403, `rate_limited` 429, `geoblocked` 451, `provider_down` 5xx/red, `timeout`, `parse_error`, `empty_data`, `unknown`), tabla fija `provider_health` (9 filas, migración Alembic `0007_add_provider_health_table`), alertas consolidadas de fallos parciales con umbral diferenciado (1 duros / 2 transitorios), cooldown persistente en BD y aviso `✅ Recuperado` en `DollarService.update_from_selection()` (#170, PR #172).
+- **Endpoint protegido `GET /health/providers`**: consulta instantánea de las 9 filas de `provider_health` con `overall_status`, `stale` y `?notify_if_unhealthy=true` para programar chequeo diario en Upstash QStash (`23 13 * * *` UTC / 9:23 AM VET), protegido con `enforce_write_rate_limit` y `verify_write_access` (#170, PR #172).
+- **Botón y comando `/salud` exclusivos de administrador en Telegram**: helper `api/core/telegram/admin.py` que resuelve admins desde `app_settings` (`telegram.admins` → fallback `alerts.telegram.config.chat_id`) con `TTLCache` de 15 min y modo *fail-closed*, propagación de `chat_id` en `telegram_controller.py`, botón `🩺 Salud proveedores` (`admin:health`) y ocultamiento total para usuarios no-admin (#171, PR #172).
+- **Regla permanente de protección de `main`**: creado `.agents/rules/main-branch-protection.md` documentando el Ruleset `Protect main (Production)` y el flujo obligatorio vía PR + check `pytest` (#169, PR #172).
+
+### Changed
+- `Constants.VERSION` actualizado a `4.2.0`.
+- Reforzado `.agents/skills/release-manager/SKILL.md` para prohibir explícitamente `git push origin main` directo y `git push --force origin main`, exigiendo siempre PR hacia `main` con CI en verde y aprobación del usuario (#169, PR #172).
+
+### Fixed
+- **Hardening de Exchange Monitor**: actualizados headers de navegador (`EM_USER_AGENT` → Chrome/136, `EM_PAGE_ACCEPT`, `EM_ACCEPT_LANGUAGE`) en `api/utils/constants/constants.py` y `api/providers/exchange_monitor.py`, ampliando el fallback de proxy también ante `SourceParsingError` y `SourceEmptyError` con 4 nuevos tests en `tests/test_scraping_proxy.py` (PR #172).
+- **Contraste de `Authorize` en Swagger UI (`/docs`)**: estilizado `.swagger-ui .scheme-container` (`#0A243A`, bordes `#02466D`, `box-shadow: none`) y `.btn.authorize` legible sin ocultar el componente ni alterar otros elementos blancos o ReDoc (#166, PR #172).
+- **Renderizado de ReDoc (`/redoc`)**: pinneado `https://cdn.redoc.ly/redoc/v2.2.0/bundles/redoc.standalone.js` (eliminado `/latest/`), reemplazada la clave inválida `colors.tonal` por `colors.tonalOffset: 0.2` + `colors.border`, e inicialización segura con `DOMContentLoaded` y fallback hacia `/docs` (#167, PR #172).
+
+### Security
+- **Protección de la rama `main`**: activado Ruleset **`Protect main (Production)`** en GitHub requiriendo Pull Request, status check obligatorio `pytest`, bloqueo de force pushes y borrado, sin bypass list (#169).
+
 ## [4.1.0] - 2026-12-28
 
 _The Vercel Blob Assets & Live Icons Update. Detalle completo en [`docs/release/RELEASE_v4.1.0.md`](docs/release/RELEASE_v4.1.0.md)._
@@ -253,6 +276,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.0...v4.0.1
 [4.0.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v3.2.0...v4.0.0
