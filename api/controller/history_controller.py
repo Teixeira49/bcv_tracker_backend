@@ -13,7 +13,7 @@ from api.schemas.schemas import (
     ErrorResponse,
     PaginationMeta,
 )
-from api.services import bd_service
+from api.db.repositories import currency_repository
 from api.utils.constants.constants import Constants as c
 
 router = APIRouter(prefix="/venezuela")
@@ -103,12 +103,12 @@ async def get_currency_history(
             )
 
     normalized_start = (
-        bd_service.normalize_to_caracas_naive(start_date)
+        currency_repository.normalize_to_caracas_naive(start_date)
         if start_date is not None
         else None
     )
     normalized_end = (
-        bd_service.normalize_to_caracas_naive(end_date)
+        currency_repository.normalize_to_caracas_naive(end_date)
         if end_date is not None
         else None
     )
@@ -123,7 +123,7 @@ async def get_currency_history(
         )
 
     items, total = await asyncio.to_thread(
-        bd_service.get_currency_history,
+        currency_repository.get_currency_history,
         code=code,
         platform=platform,
         variant=normalized_variant,

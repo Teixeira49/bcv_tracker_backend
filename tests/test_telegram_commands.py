@@ -12,7 +12,9 @@ import api.controller.telegram_controller as tg_ctrl
 from api.core.telegram import BOT_COMMANDS, TelegramCommandHandler
 import api.main as main
 from api.models.bd_currency import Base, Currency
-from api.services import bd_service, dollar_services
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.services import dollar_services
 from api.utils.constants.constants import Constants as c
 from scripts import register_telegram_webhook as register_script
 
@@ -30,8 +32,7 @@ def isolated_rates_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", TestingSessionLocal)
-    monkeypatch.setattr(dollar_services, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:
@@ -41,7 +42,7 @@ def isolated_rates_db(monkeypatch):
 
 def _seed_sample_rates(SessionFactory):
     with SessionFactory() as session:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.add_all(
             [
                 Currency(
@@ -105,7 +106,7 @@ def _seed_sample_rates(SessionFactory):
 
 def _seed_dolarapi_rates(SessionFactory):
     with SessionFactory() as session:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.add_all(
             [
                 Currency(
