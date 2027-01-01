@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core import dependencies
 import api.main as main
 from api.services.dollar_services import DollarService

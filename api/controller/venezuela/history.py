@@ -1,4 +1,4 @@
-"""Controller de consulta de serie temporal histórica (issue #14)."""
+"""Sub-router de consulta de serie temporal histórica de Venezuela (issues #14, #181)."""
 
 import asyncio
 from datetime import datetime
@@ -7,13 +7,13 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
 from api.core.response.response_wrapper import api_response
+from api.db.repositories import currency_repository
 from api.schemas.schemas import (
     BaseResponse,
     CurrencyHistorySchema,
     ErrorResponse,
     PaginationMeta,
 )
-from api.db.repositories import currency_repository
 from api.utils.constants.constants import Constants as c
 
 router = APIRouter(prefix="/venezuela")
