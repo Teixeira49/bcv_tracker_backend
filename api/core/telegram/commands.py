@@ -3,16 +3,36 @@
 from dataclasses import dataclass
 import asyncio
 import html
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Protocol, Tuple
 
 from api.core.logging.logger import get_logger
 from api.core.telegram.admin import is_admin_chat_id
 from api.schemas.market_request import MarketMode, MarketName, MarketSelection, PLATFORM_BY_MARKET
-from api.services import provider_health_service
 from api.utils.constants.constants import Constants as c
 
-if TYPE_CHECKING:
-    from api.services.dollar_services import DollarService
+
+class RateReaderProtocol(Protocol):
+    """Contrato estructural mínimo para consultar tasas desde ``TelegramCommandHandler``."""
+
+    async def read_from_selection(self, selection: MarketSelection) -> List[Dict[str, Any]]: ...
+
+
+HealthSnapshotLoader = Callable[[], Dict[str, Any]]
+_default_rate_reader_factory: Optional[Callable[[], RateReaderProtocol]] = None
+_default_health_snapshot_loader: Optional[HealthSnapshotLoader] = None
+
+
+def set_default_command_dependencies(
+    *,
+    rate_reader_factory: Optional[Callable[[], RateReaderProtocol]] = None,
+    health_snapshot_loader: Optional[HealthSnapshotLoader] = None,
+) -> None:
+    """Registra fábricas por defecto desde el Composition Root (cero imports hacia ``services/``)."""
+    global _default_rate_reader_factory, _default_health_snapshot_loader
+    if rate_reader_factory is not None:
+        _default_rate_reader_factory = rate_reader_factory
+    if health_snapshot_loader is not None:
+        _default_health_snapshot_loader = health_snapshot_loader
 
 logger = get_logger("telegram")
 
@@ -435,22 +455,34 @@ def _parse_page_arg(raw_page: str) -> int:
 
 
 class TelegramCommandHandler:
-    """Despacha comandos y callbacks del bot consultando ``DollarService`` desde BD."""
+    """Despacha comandos y callbacks del bot usando dependencias inyectadas."""
 
-    def __init__(self, dollar_service: Optional["DollarService"] = None):
-        if dollar_service is None:
-            from api.services.dollar_services import DollarService
+    def __init__(
+        self,
+        dollar_service: Optional[RateReaderProtocol] = None,
+        health_snapshot_loader: Optional[HealthSnapshotLoader] = None,
+    ):
+        if dollar_service is None and _default_rate_reader_factory is not None:
+            dollar_service = _default_rate_reader_factory()
+        self._dollar_service = dollar_service
+        self._health_snapshot_loader = health_snapshot_loader
 
-            dollar_service = DollarService()
+    def set_dollar_service(self, dollar_service: RateReaderProtocol) -> None:
+        """Actualiza la instancia compartida de lectura de tasas."""
         self._dollar_service = dollar_service
 
-    def set_dollar_service(self, dollar_service: "DollarService") -> None:
-        """Actualiza la instancia compartida de ``DollarService``."""
-        self._dollar_service = dollar_service
+    def set_health_snapshot_loader(
+        self, loader: Optional[HealthSnapshotLoader]
+    ) -> None:
+        """Actualiza el callback de lectura de salud de proveedores."""
+        self._health_snapshot_loader = loader
 
     async def _read_markets(
         self, markets: Dict[MarketName, MarketMode]
     ) -> Tuple[Optional[List[dict]], Optional[str]]:
+        if self._dollar_service is None:
+            logger.warning("TelegramCommandHandler sin servicio de tasas configurado")
+            return None, _READ_ERROR_MESSAGE
         try:
             rows = await self._dollar_service.read_from_selection(
                 MarketSelection(markets=markets)
@@ -540,10 +572,19 @@ class TelegramCommandHandler:
     async def _build_admin_health_reply(
         self, toast: Optional[str] = None
     ) -> BotReply:
-        try:
-            snapshot = await asyncio.to_thread(
-                provider_health_service.get_providers_health_snapshot
+        loader = (
+            self._health_snapshot_loader
+            if self._health_snapshot_loader is not None
+            else _default_health_snapshot_loader
+        )
+        if loader is None:
+            return BotReply(
+                "⚠️ No se pudo consultar el estado de salud en este momento.",
+                build_admin_health_keyboard(),
+                callback_toast="Error consultando salud",
             )
+        try:
+            snapshot = await asyncio.to_thread(loader)
         except Exception:
             logger.exception("Error consultando salud de proveedores desde Telegram")
             return BotReply(

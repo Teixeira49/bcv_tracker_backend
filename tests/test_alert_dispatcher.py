@@ -1,4 +1,5 @@
 from api.db import session as db_session
+from api.core import dependencies
 """Issue #113: sistema de alertas por correo (Resend HTTP API) y cooldown anti-spam."""
 
 import json
@@ -250,7 +251,7 @@ def test_external_source_error_dispatches_alert_without_breaking_502_response(mo
 
     monkeypatch.setattr(main, "dispatch_alert", fake_dispatch)
     monkeypatch.setattr(
-        ctrl.dollar_service,
+        dependencies.dollar_service,
         "getCurrenciesByBCV",
         AsyncMock(side_effect=SourceUnavailableError(c.BCV_NAME, "503")),
     )
@@ -277,7 +278,7 @@ def test_partial_update_207_dispatches_warning_alert(monkeypatch):
 
     monkeypatch.setattr(ctrl, "dispatch_alert", fake_dispatch)
     monkeypatch.setattr(
-        ctrl.dollar_service,
+        dependencies.dollar_service,
         "update_from_selection",
         AsyncMock(
             return_value={

@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 
 import api.controller.venezuela_controller as ctrl
+from api.core import dependencies
 import api.main as main
 from api.core.cache import ttl_cache as cache_module
 from api.core.errors.exceptions import SourceUnavailableError
@@ -12,7 +13,7 @@ from api.utils.constants.constants import Constants as c
 
 
 client = TestClient(main.app, raise_server_exceptions=False)
-svc = ctrl.dollar_service
+svc = dependencies.dollar_service
 V1 = f"{c.API_V1_STR}/venezuela"
 
 
