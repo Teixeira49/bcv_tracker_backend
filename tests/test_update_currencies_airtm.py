@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 
 from api.main import app
-from api.controller import venezuela_controller
+from api.core import dependencies
 from api.utils.constants.constants import Constants as c
 
 
@@ -19,19 +19,19 @@ UPDATE = f"{c.API_V1_STR}/venezuela/update-currencies"
 
 def test_update_currencies_solo_airtm_persiste(monkeypatch):
     airtm_rows = [
-        venezuela_controller.dollar_service.createCurrency(
+        dependencies.dollar_service.createCurrency(
             "USD", "Dólar", 1.0, c.AIRTM_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL
         ),
-        venezuela_controller.dollar_service.createCurrency(
+        dependencies.dollar_service.createCurrency(
             "USD", "Dólar", 2.0, c.AIRTM_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL
         ),
     ]
     monkeypatch.setattr(
-        venezuela_controller.dollar_service, "get_raw_airtm_currencies",
+        dependencies.dollar_service, "get_raw_airtm_currencies",
         AsyncMock(return_value=airtm_rows),
     )
     saved = AsyncMock(return_value={"message": "ok", "updated_count": 2})
-    monkeypatch.setattr(venezuela_controller.dollar_service, "save_currencies_to_db_async", saved)
+    monkeypatch.setattr(dependencies.dollar_service, "save_currencies_to_db_async", saved)
 
     # Body por mercado: solo airtm en vivo (todas), el resto ausente = off.
     r = client.put(UPDATE, json={"markets": {"airtm": "todas"}})

@@ -17,8 +17,6 @@ from api.utils.constants.constants import Constants as c
 # bajo la misma versión. Resultado final: `/api/v1/venezuela/...`.
 router = APIRouter(prefix="/venezuela")
 
-dollar_service = DollarService() # Singleton de compatibilidad enlazado en app.state
-
 # ============================================================================================
 #  >> Obtener informacion de dolares inmediata de distintos mercados
 # --------------------------------------------------------------------------------------------

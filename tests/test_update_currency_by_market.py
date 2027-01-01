@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import api.controller.venezuela_controller as ctrl
+from api.core import dependencies
 import api.core.auth.write_auth as write_auth
 import api.main as main
 from api.db import session as db_session
@@ -23,7 +24,7 @@ from api.utils.constants.constants import Constants as c
 
 
 client = TestClient(main.app, raise_server_exceptions=False)
-svc = ctrl.dollar_service
+svc = dependencies.dollar_service
 V1 = f"{c.API_V1_STR}/venezuela"
 UPDATE_BY_MARKET = f"{V1}/update-currencies"
 
