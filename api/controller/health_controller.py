@@ -10,7 +10,7 @@ from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
 from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import error_response
-from api.models.schemas import ErrorResponse
+from api.schemas.schemas import ErrorResponse
 from api.services import bd_service, provider_health_service
 from api.utils.constants.constants import Constants as c
 from api.utils.html.health_html import health_html

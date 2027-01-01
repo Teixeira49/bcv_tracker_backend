@@ -15,7 +15,7 @@ from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import api_response
 from api.core.telegram import TelegramBotClient, TelegramCommandHandler
 from api.core.telegram.commands import WELCOME_MESSAGE
-from api.models.schemas import BaseResponse, ErrorResponse
+from api.schemas.schemas import BaseResponse, ErrorResponse
 
 logger = get_logger("telegram")
 

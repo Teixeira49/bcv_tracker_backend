@@ -18,7 +18,7 @@ from api.core.errors.exceptions import (
 )
 from api.core.logging.logger import get_logger
 from api.models.bd_provider_health import ProviderHealth
-from api.models.market_request import MarketName, PLATFORM_BY_MARKET
+from api.schemas.market_request import MarketName, PLATFORM_BY_MARKET
 from api.services import settings_service
 from api.services.bd_service import SessionLocal
 

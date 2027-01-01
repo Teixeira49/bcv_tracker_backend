@@ -20,7 +20,7 @@ from api.core.errors.exceptions import (
 )
 from api.core.logging.logger import get_logger
 from api.models.bd_currency import Currency, CurrencyType, Platform
-from api.models.market_request import (
+from api.schemas.market_request import (
     DB_MODES,
     DOLLAR_ONLY_MODES,
     LIVE_MODES,

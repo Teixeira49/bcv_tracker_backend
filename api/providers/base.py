@@ -23,7 +23,7 @@ from typing import (
 from api.core.client.http_client import HttpClient
 from api.core.errors.exceptions import source_guard as _source_guard
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.utils.constants.constants import Constants as c
 from api.utils.helpers.helper import Helper
 

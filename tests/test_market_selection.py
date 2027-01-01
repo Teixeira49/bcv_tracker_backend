@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 import api.controller.venezuela_controller as ctrl
 import api.main as main
 from api.services.dollar_services import DollarService
-from api.models.market_request import MarketName, MarketMode, MarketSelection
+from api.schemas.market_request import MarketName, MarketMode, MarketSelection
 from api.utils.constants.constants import Constants as c
 
 

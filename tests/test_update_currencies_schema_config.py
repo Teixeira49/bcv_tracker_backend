@@ -13,7 +13,7 @@ import warnings
 
 import pytest
 
-from api.models.schemas import UpdateCurrenciesResponseData
+from api.schemas.schemas import UpdateCurrenciesResponseData
 
 
 def test_populate_by_alias():

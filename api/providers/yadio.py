@@ -2,7 +2,7 @@
 from typing import List
 
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.core.config.config import get_settings
 from api.providers.base import BaseRateProvider, ProviderMetadata
 from api.utils.constants.constants import Constants as c
