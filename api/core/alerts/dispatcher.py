@@ -19,30 +19,39 @@ from api.core.alerts.models import (
 )
 from api.core.config.config import Settings, get_settings
 from api.core.logging.logger import get_logger
-from api.services import settings_service
 from api.utils.constants.constants import Constants as c
 from api.utils.helpers.helper import Helper
 
 logger = get_logger("alerts")
 
+SettingsLoader = Callable[[Sequence[str]], Dict[str, Optional[Dict[str, Any]]]]
 _EligibleChannel = Tuple[AlertChannel, Dict[str, Any], Tuple[str, str], float]
+_default_settings_loader: Optional[SettingsLoader] = None
 
 
-def _load_settings_sync(topics: Sequence[str]) -> Dict[str, Optional[Dict[str, Any]]]:
-    """Carga los settings de cada tópico en BD sin propagar excepciones."""
-    loaded: Dict[str, Optional[Dict[str, Any]]] = {}
-    for topic in topics:
-        try:
-            loaded[topic] = settings_service.get_setting(topic)
-        except Exception as exc:
-            logger.warning(
-                "No se pudo leer setting '%s' para alerta: %s",
-                topic,
-                exc,
-                extra={"skip_alert": True},
-            )
-            loaded[topic] = None
-    return loaded
+def set_default_settings_loader(loader: Optional[SettingsLoader]) -> None:
+    """Registra el loader por defecto de settings (cableado desde el Composition Root)."""
+    global _default_settings_loader
+    _default_settings_loader = loader
+
+
+def _load_settings_sync(
+    topics: Sequence[str],
+    loader: Optional[SettingsLoader] = None,
+) -> Dict[str, Optional[Dict[str, Any]]]:
+    """Carga los settings de cada tópico usando el loader inyectado sin propagar errores."""
+    effective_loader = loader if loader is not None else _default_settings_loader
+    if effective_loader is None:
+        return {topic: None for topic in topics}
+    try:
+        return effective_loader(topics)
+    except Exception as exc:
+        logger.warning(
+            "No se pudieron leer settings de alertas: %s",
+            exc,
+            extra={"skip_alert": True},
+        )
+        return {topic: None for topic in topics}
 
 
 def _is_qstash_configured(settings: Settings) -> bool:
@@ -66,6 +75,7 @@ class AlertDispatcher:
         publish_client: Optional[httpx.AsyncClient] = None,
         delivery_timeout: Optional[float] = None,
         publish_timeout: Optional[float] = None,
+        settings_loader: Optional[SettingsLoader] = None,
     ):
         self._channels: List[AlertChannel] = (
             list(channels)
@@ -78,6 +88,11 @@ class AlertDispatcher:
         self._publish_client: Optional[httpx.AsyncClient] = publish_client
         self._delivery_timeout = delivery_timeout
         self._publish_timeout = publish_timeout
+        self._settings_loader = settings_loader
+
+    def set_settings_loader(self, loader: Optional[SettingsLoader]) -> None:
+        """Configura el callback de lectura de settings en esta instancia."""
+        self._settings_loader = loader
 
     def reset_cooldowns(self) -> None:
         """Limpia la memoria de envíos recientes (útil en tests)."""
@@ -192,7 +207,9 @@ class AlertDispatcher:
     async def notify(self, event: AlertEvent) -> Dict[str, bool]:
         """Despacha ``event`` directamente a canales habilitados aplicando cooldown."""
         topics = [channel.topic for channel in self._channels]
-        settings_map = await asyncio.to_thread(_load_settings_sync, topics)
+        settings_map = await asyncio.to_thread(
+            _load_settings_sync, topics, self._settings_loader
+        )
         results, eligible = self._evaluate_channels(
             event, settings_map, check_cooldown=True
         )
@@ -213,7 +230,9 @@ class AlertDispatcher:
         token = internal_alert_dispatch_var.set(True)
         try:
             topics = [channel.topic for channel in self._channels]
-            settings_map = await asyncio.to_thread(_load_settings_sync, topics)
+            settings_map = await asyncio.to_thread(
+            _load_settings_sync, topics, self._settings_loader
+        )
             results, eligible = self._evaluate_channels(
                 event, settings_map, check_cooldown=False
             )
@@ -303,7 +322,9 @@ class AlertDispatcher:
             return await self.notify(event)
 
         topics = [channel.topic for channel in self._channels]
-        settings_map = await asyncio.to_thread(_load_settings_sync, topics)
+        settings_map = await asyncio.to_thread(
+            _load_settings_sync, topics, self._settings_loader
+        )
         results, eligible = self._evaluate_channels(
             event, settings_map, check_cooldown=True
         )

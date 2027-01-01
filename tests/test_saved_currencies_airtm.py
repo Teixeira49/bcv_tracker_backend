@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
 
 from api.main import app
-from api.controller import venezuela_controller
+from api.core import dependencies
 from api.utils.constants.constants import Constants as c
 
 
@@ -31,7 +31,7 @@ def _airtm(variant):
 
 def test_airtm_bd_todas_consulta_y_devuelve_airtm(monkeypatch):
     fetch = MagicMock(return_value=[_airtm(c.VARIANT_BUY), _airtm(c.VARIANT_SELL)])
-    monkeypatch.setattr(venezuela_controller.dollar_service, "_fetch_saved_for_platform", fetch)
+    monkeypatch.setattr(dependencies.dollar_service, "_fetch_saved_for_platform", fetch)
 
     r = client.post(SAVED, json={"markets": {"airtm": "bd-todas"}})
 

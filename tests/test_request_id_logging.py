@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import api.controller.venezuela_controller as ctrl
+from api.core import dependencies
 from api.core.alerts import AlertEvent, TelegramAlertChannel
 from api.core.logging.logger import (
     JsonLogFormatter,
@@ -76,7 +77,7 @@ def test_request_id_generated_and_propagated_across_responses_and_errors(monkeyp
     assert res_404.headers.get(c.REQUEST_ID_HEADER) == "err-404"
 
     monkeypatch.setattr(
-        ctrl.dollar_service,
+        dependencies.dollar_service,
         "getCurrenciesByBCV",
         AsyncMock(side_effect=RuntimeError("boom")),
     )

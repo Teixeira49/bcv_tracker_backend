@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.controller.venezuela_controller as ctrl
+from api.core import dependencies
 import api.core.auth.write_auth as write_auth
 import api.main as main
 from api.utils.constants.constants import Constants as c
@@ -14,7 +15,7 @@ from api.utils.constants.constants import Constants as c
 pytestmark = pytest.mark.auth_enforced
 
 client = TestClient(main.app)
-svc = ctrl.dollar_service
+svc = dependencies.dollar_service
 UPDATE = f"{c.API_V1_STR}/venezuela/update-currencies"
 ONLY_BCV = {"markets": {"bcv": "todas"}}
 

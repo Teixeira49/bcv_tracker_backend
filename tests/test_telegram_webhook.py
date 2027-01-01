@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 import api.controller.telegram_controller as tg_ctrl
+from api.core import dependencies
 from api.core.telegram import TelegramBotClient, build_main_menu_keyboard
 import api.main as main
 from api.utils.constants.constants import Constants as c
@@ -56,7 +57,7 @@ def test_telegram_webhook_handles_start_command(monkeypatch, text: str):
     """Con secret válido, /start envía bienvenida al chat_id y responde 200."""
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret-123")
     send_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "send_message", send_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "send_message", send_mock)
 
     res = client.post(
         WEBHOOK_URL,
@@ -89,7 +90,7 @@ def test_telegram_webhook_ignores_non_start_updates_gracefully(monkeypatch, payl
     """Updates sin mensaje o con texto vacío responden 200 (handled=False) sin enviar mensaje."""
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret-123")
     send_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "send_message", send_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "send_message", send_mock)
 
     res = client.post(
         WEBHOOK_URL,
