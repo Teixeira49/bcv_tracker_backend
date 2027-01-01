@@ -361,7 +361,12 @@ Esta API proporciona acceso en tiempo real a las tasas cambiarias de Venezuela, 
     # centralizan las claves del payload y los identificadores del sitio.
     EM_USER_AGENT = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) '
                      'AppleWebKit/537.36 (KHTML, like Gecko) '
-                     'Chrome/120.0.0.0 Safari/537.36')
+                     'Chrome/136.0.0.0 Safari/537.36')
+
+    EM_PAGE_ACCEPT = ('text/html,application/xhtml+xml,application/xml;q=0.9,'
+                      'image/avif,image/webp,*/*;q=0.8')
+
+    EM_ACCEPT_LANGUAGE = 'es-VE,es;q=0.9,en;q=0.8'
 
     EM_ACCEPT = 'application/json, text/javascript, */*; q=0.01'
 

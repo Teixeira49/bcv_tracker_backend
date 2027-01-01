@@ -8,7 +8,9 @@ import pytest
 
 from api.core.client.http_client import HttpClient
 from api.core.config.config import Config, get_settings
+from api.core.errors.exceptions import SourceEmptyError, SourceParsingError
 from api.providers.exchange_monitor import ExchangeMonitorProvider
+from api.utils.constants.constants import Constants as c
 
 
 _SECRET_PROXY = "http://user123:supersecretpass@proxy.webshare.test:80"
@@ -230,3 +232,92 @@ async def test_exchange_monitor_fallback_retries_full_handshake_via_proxy(monkey
     result = await provider.fetch_payload()
     assert result["success"] is True
     assert calls == [None, _SECRET_PROXY]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "direct_exc",
+    [
+        SourceParsingError(c.EXCHANGE_MONITOR_NAME, detail="token CSRF ausente en el HTML"),
+        SourceEmptyError(c.EXCHANGE_MONITOR_NAME),
+    ],
+)
+async def test_exchange_monitor_fallback_retries_on_challenge_or_empty_payload(
+    monkeypatch, direct_exc
+):
+    """En modo fallback, reintenta vía proxy si el HTML viene sin CSRF o el JSON viene vacío."""
+    monkeypatch.setenv("SCRAPING_PROXY_ENABLED", "true")
+    monkeypatch.setenv("SCRAPING_PROXY_URL", _SECRET_PROXY)
+    monkeypatch.setenv("SCRAPING_PROXY_MODE", "fallback")
+
+    client = HttpClient()
+    provider = ExchangeMonitorProvider(client)
+    calls = []
+
+    async def _fake_handshake(proxy_url=None):
+        calls.append(proxy_url)
+        if proxy_url is None:
+            raise direct_exc
+        return {"success": True, "data": [{"id": "ve-em", "rate": "50,0"}], "settings": {}}
+
+    provider._run_csrf_handshake = AsyncMock(side_effect=_fake_handshake)
+
+    result = await provider.fetch_payload()
+    assert result["success"] is True
+    assert calls == [None, _SECRET_PROXY]
+
+
+@pytest.mark.asyncio
+async def test_exchange_monitor_fallback_skips_proxy_on_non_retryable_error(monkeypatch):
+    """En modo fallback, un 404 directo no consume el proxy y se propaga."""
+    monkeypatch.setenv("SCRAPING_PROXY_ENABLED", "true")
+    monkeypatch.setenv("SCRAPING_PROXY_URL", _SECRET_PROXY)
+    monkeypatch.setenv("SCRAPING_PROXY_MODE", "fallback")
+
+    client = HttpClient()
+    provider = ExchangeMonitorProvider(client)
+    calls = []
+
+    async def _fake_handshake(proxy_url=None):
+        calls.append(proxy_url)
+        req = httpx.Request("GET", "https://exchangemonitor.test")
+        raise httpx.HTTPStatusError("404", request=req, response=httpx.Response(404, request=req))
+
+    provider._run_csrf_handshake = AsyncMock(side_effect=_fake_handshake)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await provider.fetch_payload()
+
+    assert calls == [None]
+
+
+@pytest.mark.asyncio
+async def test_exchange_monitor_sends_browser_headers_on_ephemeral_client(monkeypatch):
+    """El cliente efímero de Exchange Monitor envía User-Agent, Accept y Accept-Language."""
+    monkeypatch.delenv("SCRAPING_PROXY_ENABLED", raising=False)
+
+    recorded = []
+    html_page = b'<html><head><meta name="csrf-token" content="tok123"></head></html>'
+    json_payload = {"success": True, "data": [{"id": "ve-em", "rate": "50,0"}], "settings": {}}
+
+    def _direct_behavior(method, url):
+        req = httpx.Request(method, url)
+        if method == "GET":
+            return httpx.Response(200, content=html_page, request=req)
+        return httpx.Response(200, json=json_payload, request=req)
+
+    client = HttpClient()
+    provider = ExchangeMonitorProvider(client)
+    with patch(
+        "api.providers.exchange_monitor.httpx.AsyncClient",
+        _make_fake_async_client(recorded, direct_behavior=_direct_behavior),
+    ):
+        payload = await provider.fetch_payload()
+
+    assert payload["success"] is True
+    assert len(recorded) == 1
+    assert recorded[0]["headers"] == {
+        "User-Agent": c.EM_USER_AGENT,
+        "Accept": c.EM_PAGE_ACCEPT,
+        "Accept-Language": c.EM_ACCEPT_LANGUAGE,
+    }
