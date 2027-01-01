@@ -1,13 +1,12 @@
 """Servicio CRUD y lectura segura para configuraciones por tópico (``app_settings``)."""
 
-from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
 from api.core.logging.logger import get_logger
+from api.db.session import session_scope
 from api.models.bd_setting import AppSetting
-from api.services.bd_service import SessionLocal
 from api.utils.helpers.helper import Helper
 
 logger = get_logger("settings")
@@ -23,35 +22,17 @@ def normalize_topic(topic: str) -> str:
     return cleaned
 
 
-@contextmanager
-def _session_scope(session: Optional[Session] = None, *, commit: bool = False):
-    """Gestiona una sesión SQLAlchemy propia o reutiliza la inyectada por el llamador."""
-    owns_session = session is None
-    db = session if session is not None else SessionLocal()
-    try:
-        yield db
-        if owns_session and commit:
-            db.commit()
-    except Exception:
-        if owns_session and commit:
-            db.rollback()
-        raise
-    finally:
-        if owns_session:
-            db.close()
-
-
 def get_setting(topic: str, session: Optional[Session] = None) -> Optional[dict]:
     """Devuelve la configuración de un tópico como diccionario, o ``None`` si no existe."""
     normalized = normalize_topic(topic)
-    with _session_scope(session) as db:
+    with session_scope(session) as db:
         row = db.query(AppSetting).filter(AppSetting.topic == normalized).first()
         return row.to_dict() if row else None
 
 
 def list_settings(session: Optional[Session] = None) -> List[dict]:
     """Devuelve todas las configuraciones ordenadas alfabéticamente por ``topic``."""
-    with _session_scope(session) as db:
+    with session_scope(session) as db:
         rows = db.query(AppSetting).order_by(AppSetting.topic.asc()).all()
         return [row.to_dict() for row in rows]
 
@@ -69,7 +50,7 @@ def is_enabled(topic: str, session: Optional[Session] = None) -> bool:
         return False
 
     try:
-        with _session_scope(session) as db:
+        with session_scope(session) as db:
             row = db.query(AppSetting).filter(AppSetting.topic == normalized).first()
             return bool(row and row.enabled)
     except Exception as exc:
@@ -90,7 +71,7 @@ def upsert_setting(
         raise ValueError("El campo 'config' debe ser un objeto JSON (dict).")
 
     now = Helper().getZoneTime()
-    with _session_scope(session, commit=True) as db:
+    with session_scope(session, commit=True) as db:
         existing = db.query(AppSetting).filter(AppSetting.topic == normalized).first()
         if existing:
             existing.config = dict(config)
@@ -124,7 +105,7 @@ def set_enabled(
     """Actualiza únicamente el flag ``enabled`` de un tópico existente."""
     normalized = normalize_topic(topic)
     now = Helper().getZoneTime()
-    with _session_scope(session, commit=True) as db:
+    with session_scope(session, commit=True) as db:
         row = db.query(AppSetting).filter(AppSetting.topic == normalized).first()
         if not row:
             return None
@@ -137,7 +118,7 @@ def set_enabled(
 def delete_setting(topic: str, session: Optional[Session] = None) -> bool:
     """Elimina un tópico por nombre. Devuelve ``True`` si existía, ``False`` si no."""
     normalized = normalize_topic(topic)
-    with _session_scope(session, commit=True) as db:
+    with session_scope(session, commit=True) as db:
         row = db.query(AppSetting).filter(AppSetting.topic == normalized).first()
         if not row:
             return False

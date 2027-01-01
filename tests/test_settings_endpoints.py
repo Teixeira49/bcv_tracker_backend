@@ -1,3 +1,4 @@
+from api.db import session as db_session
 """Issue #112: endpoints internos protegidos (CRUD) para gestionar app_settings."""
 
 import pytest
@@ -25,7 +26,7 @@ def isolated_settings_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(settings_service, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:

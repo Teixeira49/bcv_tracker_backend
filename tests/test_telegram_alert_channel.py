@@ -1,3 +1,4 @@
+from api.db import session as db_session
 """Issue #114: canal de alertas de error en vivo por Telegram (TelegramAlertChannel)."""
 
 import json
@@ -30,7 +31,7 @@ def isolated_telegram_alerts_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(settings_service, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:

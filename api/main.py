@@ -53,7 +53,7 @@ async def lifespan(app: FastAPI):
         or settings.RUN_INIT_DB_ON_STARTUP
     ):
         try:
-            from api.services.bd_service import init_db
+            from api.db.session import init_db
             init_db()
         except Exception:
             logger.exception("Fallo al inicializar el esquema de la BD en el arranque")

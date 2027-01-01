@@ -148,7 +148,7 @@ def test_lifespan_skips_init_db_in_production_postgres(monkeypatch, env_vars, ex
     for key, val in env_vars.items():
         monkeypatch.setenv(key, val)
 
-    with patch("api.services.bd_service.init_db") as mock_init:
+    with patch("api.db.session.init_db") as mock_init:
         with TestClient(main.app):
             pass
         assert mock_init.call_count == expected_calls

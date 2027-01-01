@@ -4,7 +4,7 @@ from sqlalchemy import Column, Integer, String
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.pool import NullPool
 
-from api.services.bd_service import build_engine
+from api.db.session import build_engine
 
 
 def test_postgres_engine_uses_null_pool_and_pre_ping():

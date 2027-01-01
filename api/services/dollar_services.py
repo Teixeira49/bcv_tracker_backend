@@ -9,7 +9,6 @@ import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union, cast
 
 import httpx
-from sqlalchemy.orm import contains_eager, joinedload
 
 from api.core.cache.ttl_cache import RateCacheStore, live_rate_cache
 from api.core.client.http_client import HttpClient
@@ -19,7 +18,7 @@ from api.core.errors.exceptions import (
     SourceUnavailableError,
 )
 from api.core.logging.logger import get_logger
-from api.models.bd_currency import Currency, CurrencyType, Platform
+from api.models.bd_currency import Currency
 from api.schemas.market_request import (
     DB_MODES,
     DOLLAR_ONLY_MODES,
@@ -45,11 +44,11 @@ from api.providers import (
     build_default_registry,
 )
 from api.core.alerts import dispatch_alert
-from api.services import provider_health_service
-from api.services.bd_service import (
-    SessionLocal,
+from api.db.repositories.currency_repository import (
+    CurrencyRepository,
     save_currencies_to_db,
 )
+from api.services import provider_health_service
 from api.utils.constants.constants import Constants as c
 from api.utils.helpers.helper import Helper
 
@@ -82,10 +81,16 @@ class DollarService:
         cache: Optional[RateCacheStore] = None,
         client: Optional[HttpClient] = None,
         registry: Optional[ProviderRegistry] = None,
+        currency_repository: Optional[CurrencyRepository] = None,
     ) -> None:
         self.client = client if client is not None else HttpClient()
         self.cache: RateCacheStore = cache if cache is not None else live_rate_cache
         self.helper = Helper()
+        self.currency_repository: CurrencyRepository = (
+            currency_repository
+            if currency_repository is not None
+            else CurrencyRepository()
+        )
         self.registry: ProviderRegistry = (
             registry
             if registry is not None
@@ -476,48 +481,12 @@ class DollarService:
 
     def _fetch_saved_currencies(self, platforms: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """Lee de forma bloqueante las últimas tasas guardadas (para ``run_in_executor``)."""
-        session = SessionLocal()
         try:
-            rows = self._query_latest_rows(session, platforms=platforms)
+            rows = self.currency_repository.fetch_saved_currencies(platforms=platforms)
             return self._serialize_rows(rows)
         except Exception:
             logger.exception("Error al obtener las monedas guardadas de la BD")
             return []
-        finally:
-            session.close()
-
-    def _query_latest_rows(
-        self,
-        session: Any,
-        platforms: Optional[List[str]] = None,
-        dollar_only: bool = False,
-        country_code: Optional[str] = None,
-    ) -> List[Currency]:
-        """Consulta las filas vivas en UNA sola query ``INNER JOIN`` (sin N+1)."""
-        query = session.query(Currency).options(
-            joinedload(Currency.country, innerjoin=True),
-        )
-        if country_code:
-            query = query.filter(Currency.country_code == country_code)
-        if platforms:
-            query = (
-                query.join(Currency.platform_entity)
-                .filter(Platform.name.in_(platforms))
-                .options(contains_eager(Currency.platform_entity))
-            )
-        else:
-            query = query.options(joinedload(Currency.platform_entity, innerjoin=True))
-
-        if dollar_only:
-            query = (
-                query.join(Currency.currency_type)
-                .filter(CurrencyType.code == _USD_CODE)
-                .options(contains_eager(Currency.currency_type))
-            )
-        else:
-            query = query.options(joinedload(Currency.currency_type, innerjoin=True))
-
-        return cast(List[Currency], query.order_by(Currency.id.desc()).all())
 
     def _serialize_rows(self, rows: List[Currency]) -> List[Dict[str, Any]]:
         """Serializa filas ``Currency`` de BD añadiendo su ``id`` y logo."""
@@ -530,15 +499,14 @@ class DollarService:
 
     def _fetch_saved_for_platform(self, platform: str, dollar_only: bool = False) -> List[Dict[str, Any]]:
         """Lee de BD la última tasa por code de UNA plataforma (filtros en SQL)."""
-        session = SessionLocal()
         try:
-            rows = self._query_latest_rows(session, platforms=[platform], dollar_only=dollar_only)
+            rows = self.currency_repository.fetch_saved_currencies(
+                platforms=[platform], dollar_only=dollar_only
+            )
             return self._serialize_rows(rows)
         except Exception:
             logger.exception("Error al leer de BD la plataforma %s", platform)
             return []
-        finally:
-            session.close()
 
     # ------------------------------------------------------------------
     #  Máquina de estados por mercado (Body de update/saved) — issue #71
@@ -836,51 +804,20 @@ class DollarService:
         loop = asyncio.get_running_loop()
 
         def _calc() -> List[Currency]:
-            session = SessionLocal()
-            try:
-                country_codes = {
-                    (cur.country_code or c.DEFAULT_COUNTRY_CODE).strip().upper()
-                    for cur in currencies
-                }
-                codes = {(cur.code or "").strip().upper() for cur in currencies}
-                platforms = {cur.platform for cur in currencies}
-                rows = (
-                    session.query(
-                        Currency.country_code,
-                        CurrencyType.code,
-                        Platform.name,
-                        Currency.variant,
-                        Currency.market_type,
-                        Currency.value,
-                    )
-                    .join(Currency.currency_type)
-                    .join(Currency.platform_entity)
-                    .filter(
-                        Currency.country_code.in_(country_codes),
-                        CurrencyType.code.in_(codes),
-                        Platform.name.in_(platforms),
-                    )
-                    .order_by(Currency.id.asc())
-                    .all()
+            previous_by_key = self.currency_repository.get_latest_values_by_keys(
+                currencies
+            )
+            for cur in currencies:
+                key = (
+                    (cur.country_code or c.DEFAULT_COUNTRY_CODE).strip().upper(),
+                    (cur.code or "").strip().upper(),
+                    cur.platform,
+                    str(cur.variant or c.VARIANT_NA),
+                    str(cur.market_type or c.MARKET_TYPE_NA),
                 )
-                previous_by_key: Dict[Tuple[str, str, str, str, str], float] = {
-                    (country_code, code, platform, variant, market_type): float(value)
-                    for country_code, code, platform, variant, market_type, value in rows
-                }
-
-                for cur in currencies:
-                    key = (
-                        (cur.country_code or c.DEFAULT_COUNTRY_CODE).strip().upper(),
-                        (cur.code or "").strip().upper(),
-                        cur.platform,
-                        str(cur.variant or c.VARIANT_NA),
-                        str(cur.market_type or c.MARKET_TYPE_NA),
-                    )
-                    previous = previous_by_key.get(key)
-                    cur.change = self.helper.rate_of_change(previous, cur.value)
-                return currencies
-            finally:
-                session.close()
+                previous = previous_by_key.get(key)
+                cur.change = self.helper.rate_of_change(previous, cur.value)
+            return currencies
 
         return await loop.run_in_executor(None, _calc)
 
