@@ -6,7 +6,6 @@ from pydantic import ValidationError
 import pytest
 
 from api.core.config import Config, Settings, clear_settings_cache, get_settings
-from api.services.dollar_endpoints import DollarEndpoints
 from api.utils.constants.constants import Constants as c
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -17,12 +16,10 @@ def test_settings_reflects_runtime_monkeypatch_without_manual_clear(monkeypatch)
     monkeypatch.setenv("MARKET_DATA_PROVIDER_A_URL", "https://one.example.com")
     assert get_settings().MARKET_DATA_PROVIDER_A_URL == "https://one.example.com"
     assert Config.PARALLEL_MARKET_A_URL == "https://one.example.com"
-    assert DollarEndpoints.PAR_MKT_A == "https://one.example.com/bapi/c2c/v2/"
 
     monkeypatch.setenv("MARKET_DATA_PROVIDER_A_URL", "https://two.example.com")
     assert get_settings().MARKET_DATA_PROVIDER_A_URL == "https://two.example.com"
     assert Config.PARALLEL_MARKET_A_URL == "https://two.example.com"
-    assert DollarEndpoints.PAR_MKT_A == "https://two.example.com/bapi/c2c/v2/"
 
     monkeypatch.delenv("MARKET_DATA_PROVIDER_A_URL", raising=False)
     assert get_settings().MARKET_DATA_PROVIDER_A_URL is None

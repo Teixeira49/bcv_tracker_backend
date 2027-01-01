@@ -4,8 +4,8 @@ from typing import Any, List
 from api.core.errors.exceptions import SourceEmptyError
 from api.models.bd_currency import Currency
 from api.models.market_request import MarketName
+from api.core.config.config import get_settings
 from api.providers.base import BaseRateProvider, ProviderMetadata
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
 from api.utils.constants.constants import Constants as c
 
 
@@ -52,5 +52,6 @@ class AirtmProvider(BaseRateProvider):
     async def fetch_raw(self) -> List[Currency]:
         """Obtiene las tasas USD/VES de Airtm como lista de ``Currency``."""
         with self.source_guard():
-            response = await self.client.get(endpoints.getAirtmRates())
+            url = f"{get_settings().MARKET_DATA_PROVIDER_D_URL}/"
+            response = await self.client.get(url)
             return self.parse_response(response)

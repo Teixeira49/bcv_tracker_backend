@@ -14,7 +14,7 @@ from api.providers.base import (
     BaseRateProvider,
     ProviderMetadata,
 )
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
+from api.core.config.config import get_settings
 from api.utils.constants.constants import Constants as c
 
 
@@ -40,7 +40,7 @@ class BitgetProvider(BaseRateProvider):
         for attempt in range(c.BITGET_MAX_RETRIES + 1):
             try:
                 return await self.client.post(
-                    endpoints.getBitgetP2P(),
+                    f"{get_settings().MARKET_DATA_PROVIDER_G_URL}/v1/p2p/pub/adv/queryAdvList",
                     data=json.dumps(data_payload),
                     headers=headers,
                     client=client,
