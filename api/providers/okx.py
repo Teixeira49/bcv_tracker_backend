@@ -6,7 +6,7 @@ import httpx
 
 from api.core.errors.exceptions import SourceEmptyError
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.providers.base import (
     CRYPTO_P2P_PAIRS,
     VARIANT_BY_TRADE_TYPE,

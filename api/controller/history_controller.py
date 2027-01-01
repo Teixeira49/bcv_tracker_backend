@@ -7,7 +7,7 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
 from api.core.response.response_wrapper import api_response
-from api.models.schemas import (
+from api.schemas.schemas import (
     BaseResponse,
     CurrencyHistorySchema,
     ErrorResponse,

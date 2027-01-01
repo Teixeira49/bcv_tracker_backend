@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 import api.main as main
 from api.models.bd_currency import Base, Currency
-from api.models.schemas import CurrencySchema
+from api.schemas.schemas import CurrencySchema
 import api.services.bd_service as bd_service
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
