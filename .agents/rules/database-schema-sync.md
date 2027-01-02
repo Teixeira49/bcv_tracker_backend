@@ -15,7 +15,10 @@ la BD. Esta regla define cómo mantenerlo.
 
 - La estructura vigente son los **modelos ORM de SQLAlchemy** en `api/models/bd_currency.py`
   (heredan de `Base`), que es lo que `init_db()` crea en producción.
-- La lógica de escritura/upsert vive en `api/services/bd_service.py`.
+- La infraestructura de sesión y `init_db()` viven en `api/db/session.py`, los seeds de catálogo en
+  `api/db/seed.py`, y la lógica de escritura/upsert en
+  `api/db/repositories/currency_repository.py` (y `api/db/repositories/provider_health_repository.py`
+  para salud de proveedores).
 - El archivo local `api/data/bcv.db` (SQLite) puede estar **obsoleto**: no lo tomes como fuente
   de verdad sin contrastarlo contra los modelos ORM.
 
@@ -39,15 +42,16 @@ Si el cambio es puramente de negocio en código que **no** toca la BD, esta regl
 Antes de cualquier otra cosa, comprueba si existe `docs/schema/SCHEMA.md`. Si **no** existe:
 
 1. Crea la carpeta `docs/schema/` si hace falta.
-2. Lee la BD (modelos ORM + lógica de `bd_service.py`; opcionalmente inspecciona la BD real con
-   el engine/`inspect` de SQLAlchemy) y **genera el archivo desde cero** con la estructura de la
-   sección "Contenido mínimo".
+2. Lee la BD (modelos ORM + módulos de `api/db/`: `session.py`, `seed.py` y `repositories/`;
+   opcionalmente inspecciona la BD real con el engine/`inspect` de SQLAlchemy) y **genera el
+   archivo desde cero** con la estructura de la sección "Contenido mínimo".
 3. Verifica que `docs/schema/` esté en `.gitignore`; si no, añádelo.
 
 ## Pasos cuando ya existe y hubo un cambio en BD
 
-1. **Releer la BD:** revisa los modelos ORM en `api/models/bd_currency.py` y la lógica de
-   `api/services/bd_service.py`. Contrasta contra la BD real cuando sea posible.
+1. **Releer la BD:** revisa los modelos ORM en `api/models/bd_currency.py` (y
+   `api/models/bd_provider_health.py`, `api/models/bd_setting.py`) y la lógica en `api/db/`
+   (`session.py`, `seed.py`, `repositories/`). Contrasta contra la BD real cuando sea posible.
 2. **Diff mental:** identifica qué cambió respecto a lo documentado (tablas, columnas, tipos,
    constraints, índices, defaults, reglas de upsert, campos derivados).
 3. **Actualizar `SCHEMA.md`:** modifica solo las secciones afectadas; mantén el significado

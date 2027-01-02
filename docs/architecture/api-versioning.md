@@ -19,8 +19,8 @@ El versionado y el país son **dos dimensiones ortogonales** (versión × país)
 ## Opciones evaluadas
 
 - **A — El router posee la versión; controllers planos por país.**
-  `api/router/v1.py` arma el `APIRouter` de v1 incluyendo los controllers
-  (`venezuela_controller`, ...). v2 sería `api/router/v2.py` que reusa lo válido
+  `api/router/v1.py` arma el `APIRouter` de v1 incluyendo los paquetes de país
+  (`api/controller/venezuela/`, ...). v2 sería `api/router/v2.py` que reusa lo válido
   y solo cambia lo que rompe (**bump parcial**). Servicios y modelos compartidos.
 - **B — Carpeta por versión** (`api/controller/v1/`, `v2/`): copia completa del
   set de controllers por versión. Aislamiento total, pero duplica la capa de
@@ -63,8 +63,8 @@ Motivos frente al futuro multi-país:
 ## Estructura resultante
 
 ```
-api/controller/venezuela_controller.py   # controller de país, neutro a la versión
-api/controller/argentina_controller.py   # (futuro) otro país
+api/controller/venezuela/                # paquete de país (live, sync, history, responses), neutro a la versión
+api/controller/argentina/                # (futuro) otro país
 api/router/v1.py                          # arma el APIRouter de v1 incluyendo los controllers
 # api/router/v2.py                        # (futuro) reusa lo válido; solo cambia lo que rompe
 # main.py monta v1 con API_V1_STR (y v2 con API_V2_STR cuando exista)
@@ -75,7 +75,7 @@ api/router/v1.py                          # arma el APIRouter de v1 incluyendo l
 - **Agregar un país**: crear su controller e incluir su router en `api/router/v1.py`.
 - **Agregar una versión**: crear `api/router/v2.py` y montarlo en `main.py` con
   `API_V2_STR`, sin tocar el código de v1.
-- **Schemas versionados**: mientras el contrato no diverja, `models/schemas.py`
+- **Schemas versionados**: mientras el contrato no diverja, `api/schemas/`
   se comparte. Cuando una versión rompa el contrato, sus schemas vivirán junto a
   su router (p. ej. `api/router/v2_schemas.py` o un paquete `api/router/v2/`),
   dejando los de v1 intactos.
