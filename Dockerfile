@@ -17,7 +17,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Debian slim no incluye datos de zonas horarias por defecto.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -41,11 +41,11 @@ EXPOSE 8000
 
 # Verifica liveness contra GET /health usando solo stdlib de Python (sin curl).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\", \"8000\")}/health', timeout=3)"]
+    CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\") or \"8000\"}/health', timeout=3)"]
 
 # La app lee la configuración vía pydantic-settings (api/core/config/config.py);
 # en contenedor se inyectan con `--env-file`/`environment`, no con un .env montado.
 # Respeta ${PORT:-8000}, habilita --proxy-headers para reverse proxies y usa `exec`
 # para propagar SIGTERM limpiamente. Se mantiene 1 worker porque TTLCache y
 # SlidingWindowRateLimiter viven en memoria por proceso.
-CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
+CMD ["sh", "-c", "exec uvicorn api.main:app --host 0.0.0.0 --port \"${PORT:-8000}\" --proxy-headers"]

@@ -1,10 +1,10 @@
 # Entornos y cachés locales
 venv/
 .venv/
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
 .pytest_cache/
 .mypy_cache/
 
@@ -12,7 +12,7 @@ __pycache__/
 .git/
 .gitignore
 .github/
-.DS_Store
+**/.DS_Store
 
 # Secretos y configuración local (NUNCA dentro de la imagen)
 .env
