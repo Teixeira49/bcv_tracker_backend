@@ -88,7 +88,7 @@ Las principales librerías utilizadas en este proyecto son:
 ## 🚀 Instalación y Despliegue
 
 ### Requisitos Previos
-- Python 3.9 o superior.
+- Python 3.10 o superior (CI y Docker usan Python 3.12).
 - Una instancia de PostgreSQL.
 
 ### Instalación Local
