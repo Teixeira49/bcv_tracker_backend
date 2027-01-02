@@ -5,6 +5,19 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.2.2] - 2027-01-01
+
+_The Layered Architecture Follow-up & Visual Stack Patch. Detalle completo en [`docs/release/RELEASE_v4.2.2.md`](docs/release/RELEASE_v4.2.2.md)._
+
+### Added
+- **Diagrama vectorial del stack tecnológico**: creado `docs/assets/tech-stack.svg` (SVG autocontenido con paleta oscura de DolarTracker y las 22 tecnologías y servicios implementados en 6 bloques conectados) e integrado en `README.md` bajo `### Diagrama del Stack Tecnológico` (#196, PR #197 / #198).
+- **Tests de inyección de dependencias en `DollarService`**: añadido `tests/test_currency_repository_di.py` validando que `save_currencies_to_db_async`, `getSavedCurrencies` y `calculate_live_changes` operan exclusivamente sobre el `CurrencyRepository` inyectado sin tocar `SessionLocal` (#191, PR #193 / #195).
+
+### Changed
+- **Delegación completa al repositorio inyectado**: `DollarService.save_currencies_to_db_async` delega ahora en `self.currency_repository.save_currencies` en lugar de la función global `save_currencies_to_db`, eliminando el import huérfano en `api/services/dollar_services.py` (conservando la función pública de módulo en `api/db/repositories/currency_repository.py` por compatibilidad) (#191, PR #193 / #195).
+- **Sincronización de rutas de Layered Architecture en `.agents/` y `docs/architecture/api-versioning.md`**: actualizados `.agents/rules/add-rate-source.md`, `.agents/rules/database-schema-sync.md`, `.agents/roles/database_specialist.md`, `.agents/roles/backend_architect.md` y `docs/architecture/api-versioning.md` eliminando referencias obsoletas (`dollar_endpoints`, `DollarEndpoints`, `bd_service`, `venezuela_controller`, `history_controller`) (#192, PR #194 / #195).
+- `Constants.VERSION` actualizado a `4.2.2`.
+
 ## [4.2.1] - 2027-01-01
 
 _The Layered Architecture Patch. Detalle completo en [`docs/release/RELEASE_v4.2.1.md`](docs/release/RELEASE_v4.2.1.md)._
@@ -289,6 +302,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.2.2]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.2.1...v4.2.2
 [4.2.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.2.0...v4.2.1
 [4.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.1...v4.1.0
