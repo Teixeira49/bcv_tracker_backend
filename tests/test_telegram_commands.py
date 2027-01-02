@@ -9,10 +9,13 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import api.controller.telegram_controller as tg_ctrl
+from api.core import dependencies
 from api.core.telegram import BOT_COMMANDS, TelegramCommandHandler
 import api.main as main
 from api.models.bd_currency import Base, Currency
-from api.services import bd_service, dollar_services
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.services import dollar_services
 from api.utils.constants.constants import Constants as c
 from scripts import register_telegram_webhook as register_script
 
@@ -30,8 +33,7 @@ def isolated_rates_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", TestingSessionLocal)
-    monkeypatch.setattr(dollar_services, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:
@@ -41,7 +43,7 @@ def isolated_rates_db(monkeypatch):
 
 def _seed_sample_rates(SessionFactory):
     with SessionFactory() as session:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.add_all(
             [
                 Currency(
@@ -105,7 +107,7 @@ def _seed_sample_rates(SessionFactory):
 
 def _seed_dolarapi_rates(SessionFactory):
     with SessionFactory() as session:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.add_all(
             [
                 Currency(
@@ -233,9 +235,9 @@ def test_webhook_handles_service_error_with_friendly_200_response(monkeypatch):
     """Si falla la lectura en DollarService, el bot responde mensaje amigable y HTTP 200."""
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret")
     send_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "send_message", send_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "send_message", send_mock)
     monkeypatch.setattr(
-        tg_ctrl.command_handler._dollar_service,
+        dependencies.command_handler._dollar_service,
         "read_from_selection",
         AsyncMock(side_effect=RuntimeError("db down")),
     )
@@ -268,7 +270,7 @@ def test_webhook_sends_friendly_fallback_for_free_text_and_unknown_commands(
     """Texto libre y comandos desconocidos reciben fallback invitando a /help y /tasas."""
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret")
     send_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "send_message", send_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "send_message", send_mock)
 
     res = client.post(
         WEBHOOK_URL,

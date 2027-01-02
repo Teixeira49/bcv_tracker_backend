@@ -2,9 +2,9 @@
 from typing import List
 
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
+from api.core.config.config import get_settings
 from api.providers.base import BaseRateProvider, ProviderMetadata
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
 from api.utils.constants.constants import Constants as c
 
 
@@ -24,7 +24,9 @@ class YadioProvider(BaseRateProvider):
     async def fetch_dollar(self) -> Currency:
         """Obtiene solo la tasa del dólar paralelo (USD/VES) desde Yadio.io."""
         with self.source_guard():
-            response = await self.client.get(endpoints.getParMktRate("VES", "USD"))
+            response = await self.client.get(
+                f"{get_settings().MARKET_DATA_PROVIDER_B_URL}/rate/VES/USD"
+            )
             return self.create_currency(
                 "USD",
                 c.CANONICAL_CURRENCY_NAMES["USD"],
@@ -36,7 +38,9 @@ class YadioProvider(BaseRateProvider):
     async def fetch_raw(self) -> List[Currency]:
         """Obtiene las tasas USD, EUR y BTC en VES desde Yadio.io."""
         with self.source_guard():
-            response = await self.client.get(endpoints.getParMktExRate("VES"))
+            response = await self.client.get(
+                f"{get_settings().MARKET_DATA_PROVIDER_B_URL}/exrates/VES"
+            )
             return [
                 self.create_currency(
                     "USD",

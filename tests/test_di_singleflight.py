@@ -13,7 +13,8 @@ import pytest
 from starlette.requests import Request
 
 import api.controller.telegram_controller as tg_ctrl
-import api.controller.venezuela_controller as ctrl
+from api.core import dependencies
+from api.controller import venezuela as ctrl
 from api.core.alerts import (
     AlertDispatcher,
     AlertEvent,
@@ -252,14 +253,16 @@ def test_ttl_cache_singleflight_isolates_event_loops():
 
 
 def test_venezuela_controller_has_no_direct_live_rate_cache_usage():
-    """venezuela_controller.py no importa ni referencia live_rate_cache directamente."""
-    controller_path = (
+    """Ningún sub-router en api/controller/venezuela/ importa ni usa live_rate_cache."""
+    controller_dir = (
         Path(__file__).resolve().parent.parent
         / "api"
         / "controller"
-        / "venezuela_controller.py"
+        / "venezuela"
     )
-    source = controller_path.read_text(encoding="utf-8")
+    py_files = sorted(controller_dir.glob("*.py"))
+    assert py_files
+    source = "\n".join(p.read_text(encoding="utf-8") for p in py_files)
     tree = ast.parse(source)
     names = {
         node.id for node in ast.walk(tree) if isinstance(node, ast.Name)
@@ -281,11 +284,11 @@ def test_lifespan_wires_shared_resources_and_detaches_on_shutdown():
         secure = main.app.state.http_client
 
         assert get_http_client(req) is secure
-        assert get_dollar_service(req) is ctrl.dollar_service
-        assert get_telegram_client(req) is tg_ctrl.telegram_client
-        assert get_telegram_command_handler(req) is tg_ctrl.command_handler
-        assert tg_ctrl.command_handler._dollar_service is ctrl.dollar_service
-        assert tg_ctrl.telegram_client._shared_client is secure
+        assert get_dollar_service(req) is dependencies.dollar_service
+        assert get_telegram_client(req) is dependencies.telegram_client
+        assert get_telegram_command_handler(req) is dependencies.command_handler
+        assert dependencies.command_handler._dollar_service is dependencies.dollar_service
+        assert dependencies.telegram_client._shared_client is secure
 
         for channel in alert_dispatcher._channels:
             if isinstance(channel, ResendEmailAlertChannel):
@@ -296,7 +299,7 @@ def test_lifespan_wires_shared_resources_and_detaches_on_shutdown():
         assert client.get("/health").status_code == 200
 
     # Al salir del lifespan todo queda limpiado sin fugar referencias cerradas
-    assert tg_ctrl.telegram_client._shared_client is None
+    assert dependencies.telegram_client._shared_client is None
     for channel in alert_dispatcher._channels:
         if isinstance(channel, ResendEmailAlertChannel):
             assert channel._shared_client is None
@@ -306,9 +309,9 @@ def test_lifespan_wires_shared_resources_and_detaches_on_shutdown():
     # Fallback sin lifespan vuelve a los singletons de módulo
     req_after = _make_dummy_request(main.app)
     assert get_http_client(req_after) is None
-    assert get_dollar_service(req_after) is ctrl.dollar_service
-    assert get_telegram_client(req_after) is tg_ctrl.telegram_client
-    assert get_telegram_command_handler(req_after) is tg_ctrl.command_handler
+    assert get_dollar_service(req_after) is dependencies.dollar_service
+    assert get_telegram_client(req_after) is dependencies.telegram_client
+    assert get_telegram_command_handler(req_after) is dependencies.command_handler
 
 
 def test_telegram_and_http_share_dollar_service_and_cache(monkeypatch):
@@ -336,9 +339,9 @@ def test_telegram_and_http_share_dollar_service_and_cache(monkeypatch):
     read_mock = AsyncMock(return_value=[])
     send_mock = AsyncMock(return_value=True)
 
-    monkeypatch.setattr(ctrl.dollar_service, "getCurrenciesByBCV", bcv_mock)
-    monkeypatch.setattr(ctrl.dollar_service, "read_from_selection", read_mock)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "send_message", send_mock)
+    monkeypatch.setattr(dependencies.dollar_service, "getCurrenciesByBCV", bcv_mock)
+    monkeypatch.setattr(dependencies.dollar_service, "read_from_selection", read_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "send_message", send_mock)
 
     with TestClient(main.app) as client:
         r_http = client.get(f"{c.API_V1_STR}/venezuela/bcv")
@@ -352,7 +355,7 @@ def test_telegram_and_http_share_dollar_service_and_cache(monkeypatch):
         )
         assert r_tg.status_code == 200
         assert read_mock.await_count == 1
-        assert tg_ctrl.command_handler._dollar_service is ctrl.dollar_service
+        assert dependencies.command_handler._dollar_service is dependencies.dollar_service
 
 
 @pytest.mark.asyncio

@@ -98,7 +98,8 @@ async def test_getSavedCurrencies_serializa_filas_con_id_y_logo(monkeypatch):
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
     from api.models.bd_currency import Base, Currency
-    import api.services.bd_service as bd_service
+    from api.db import session as db_session
+    from api.db import seed as db_seed
 
     engine = create_engine(
         "sqlite:///:memory:",
@@ -107,8 +108,9 @@ async def test_getSavedCurrencies_serializa_filas_con_id_y_logo(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     seed = factory()
-    catalog = bd_service.ensure_reference_catalog(seed)
+    catalog = db_seed.ensure_reference_catalog(seed)
     seed.add(
         Currency(
             country_code="VE",
@@ -131,7 +133,6 @@ async def test_getSavedCurrencies_serializa_filas_con_id_y_logo(monkeypatch):
     )  # id 2
     seed.commit()
     seed.close()
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
 
     service = DollarService()
     result = await service.getSavedCurrencies(platforms=[c.BCV_NAME])
@@ -152,7 +153,7 @@ async def test_getSavedCurrencies_devuelve_lista_vacia_ante_error(monkeypatch):
         session.query.side_effect = RuntimeError("db down")
         return session
 
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", _boom)
+    monkeypatch.setattr("api.db.session.SessionLocal", _boom)
 
     result = await service.getSavedCurrencies()
 

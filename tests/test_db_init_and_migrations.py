@@ -20,7 +20,8 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 import api.main as main
-from api.services import bd_service
+from api.db import session as db_session
+from api.db.repositories import currency_repository
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -28,7 +29,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 def test_init_db_runs_once_on_startup():
     """El ``lifespan`` inicializa el esquema exactamente una vez al arrancar."""
-    with patch("api.services.bd_service.init_db") as mock_init:
+    with patch("api.db.session.init_db") as mock_init:
         with TestClient(main.app):  # entra/sale del lifespan (startup + shutdown)
             pass
         assert mock_init.call_count == 1
@@ -36,9 +37,9 @@ def test_init_db_runs_once_on_startup():
 
 def test_save_currencies_to_db_does_not_call_init_db():
     """``save_currencies_to_db`` ya no crea el esquema por escritura."""
-    with patch("api.services.bd_service.init_db") as mock_init, \
-            patch("api.services.bd_service.SessionLocal", return_value=MagicMock()):
-        bd_service.save_currencies_to_db([])  # lista vacía: no persiste nada
+    with patch("api.db.session.init_db") as mock_init, \
+            patch("api.db.session.SessionLocal", return_value=MagicMock()):
+        currency_repository.save_currencies_to_db([])  # lista vacía: no persiste nada
     mock_init.assert_not_called()
 
 

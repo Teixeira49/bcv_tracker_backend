@@ -22,7 +22,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import api.services.bd_service as bd_service
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.models.bd_currency import Base, Currency, CurrencyType, Platform
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
@@ -41,8 +43,7 @@ def in_memory_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     return engine, factory
 
 
@@ -125,7 +126,7 @@ def test_compra_y_venta_sobreviven_como_filas_distintas(in_memory_db):
     _, factory = in_memory_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USDT", "Tether", 800.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
         service.createCurrency("USDT", "Tether", 820.0, c.BINANCE_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),
     ])
@@ -151,11 +152,11 @@ def test_cada_serie_calcula_su_roc_contra_si_misma(in_memory_db):
     _, factory = in_memory_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USDT", "Tether", 100.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
         service.createCurrency("USDT", "Tether", 200.0, c.BINANCE_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),
     ])
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USDT", "Tether", 110.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
         service.createCurrency("USDT", "Tether", 150.0, c.BINANCE_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),
     ])
@@ -181,10 +182,10 @@ def test_moneda_sin_variante_cae_en_el_centinela_y_no_duplica(in_memory_db):
     """Una ``Currency`` construida sin variante actualiza su fila 'na', no inserta otra."""
     _, factory = in_memory_db
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         Currency(code="USD", name="Dólar", platform=c.BCV_NAME, value=100.0, market_type=c.MARKET_TYPE_OFFICIAL)
     ])
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         Currency(code="USD", name="Dólar", platform=c.BCV_NAME, value=110.0, market_type=c.MARKET_TYPE_OFFICIAL)
     ])
 
@@ -211,7 +212,7 @@ def test_unique_impide_filas_gemelas(in_memory_db):
 
     session = factory()
     try:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.commit()
         usdt_id = catalog.currency_ids["USDT"]
         binance_id = catalog.platform_ids[c.BINANCE_NAME]
@@ -252,7 +253,7 @@ def test_la_lectura_devuelve_todas_las_series(in_memory_db):
     _, _ = in_memory_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USDT", "Tether", 800.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
         service.createCurrency("USDT", "Tether", 820.0, c.BINANCE_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),
     ])
@@ -269,7 +270,7 @@ async def test_roc_en_vivo_compara_cada_serie_con_la_suya(in_memory_db):
     _, _ = in_memory_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USDT", "Tether", 100.0, c.BINANCE_NAME, variant=c.VARIANT_BUY, market_type=c.MARKET_TYPE_PARALLEL),
         service.createCurrency("USDT", "Tether", 200.0, c.BINANCE_NAME, variant=c.VARIANT_SELL, market_type=c.MARKET_TYPE_PARALLEL),
     ])

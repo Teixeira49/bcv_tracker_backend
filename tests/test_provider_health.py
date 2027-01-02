@@ -20,7 +20,7 @@ from api.core.errors.exceptions import (
 )
 from api.models.bd_currency import Base, Currency
 from api.models.bd_provider_health import ProviderHealth
-from api.models.market_request import MarketMode, MarketName, MarketSelection
+from api.schemas.market_request import MarketMode, MarketName, MarketSelection
 from api.services import provider_health_service
 from api.services.dollar_services import DollarService
 

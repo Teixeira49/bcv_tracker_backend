@@ -3,7 +3,7 @@
 Fija las variables de entorno requeridas por la app **antes** de importar
 cualquier módulo de ``api``:
 
-- ``DATABASE_URL`` en memoria (SQLite), porque ``api.services.bd_service`` la
+- ``DATABASE_URL`` en memoria (SQLite), porque ``api.db.session`` la
   exige al importarse. ``create_engine`` es perezoso, así que no abre ninguna
   conexión real: basta con que la variable exista.
 - Las URLs de las fuentes externas, porque ``api.main`` corre

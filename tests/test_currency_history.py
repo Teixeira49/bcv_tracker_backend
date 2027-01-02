@@ -15,7 +15,9 @@ from sqlalchemy.pool import StaticPool
 
 import api.main as main
 from api.models.bd_currency import Base, Currency, CurrencyHistory
-import api.services.bd_service as bd_service
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
 
@@ -34,8 +36,7 @@ def history_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     return engine, factory
 
 
@@ -57,7 +58,7 @@ def test_save_currencies_appends_history_while_keeping_latest_snapshot(history_d
     _, factory = history_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD",
             "Dólar",
@@ -68,7 +69,7 @@ def test_save_currencies_appends_history_while_keeping_latest_snapshot(history_d
             source_date="2026-12-28",
         )
     ])
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD",
             "Dólar",
@@ -79,7 +80,7 @@ def test_save_currencies_appends_history_while_keeping_latest_snapshot(history_d
             source_date="2026-12-29",
         )
     ])
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD",
             "Dólar",
@@ -122,9 +123,9 @@ def test_save_currencies_is_atomic_on_commit_failure(history_db):
         sess.commit = lambda: (_ for _ in ()).throw(RuntimeError("boom"))  # type: ignore[method-assign]
         return sess
 
-    with patch("api.services.bd_service.SessionLocal", side_effect=_failing_session):
+    with patch("api.db.session.SessionLocal", side_effect=_failing_session):
         with pytest.raises(RuntimeError, match="boom"):
-            bd_service.save_currencies_to_db([
+            currency_repository.save_currencies_to_db([
                 service.createCurrency(
                     "USD",
                     "Dólar",
@@ -144,7 +145,7 @@ def test_save_currencies_is_atomic_on_commit_failure(history_db):
 # --------------------------------------------------------------------------- #
 def _seed_history(factory):
     with factory() as session:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.add_all([
             CurrencyHistory(
                 country_code="VE",

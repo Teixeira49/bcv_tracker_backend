@@ -6,14 +6,14 @@ import httpx
 
 from api.core.errors.exceptions import SourceEmptyError
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.providers.base import (
     CRYPTO_P2P_PAIRS,
     VARIANT_BY_TRADE_TYPE,
     BaseRateProvider,
     ProviderMetadata,
 )
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
+from api.core.config.config import get_settings
 from api.utils.constants.constants import Constants as c
 
 
@@ -49,7 +49,7 @@ class OkxProvider(BaseRateProvider):
         headers = {"User-Agent": "Mozilla/5.0"}
         with self.source_guard():
             response = await self.client.get(
-                endpoints.getOkxP2P(),
+                f"{get_settings().MARKET_DATA_PROVIDER_E_URL}/v3/c2c/tradingOrders/books",
                 params=params,
                 headers=headers,
                 client=client,

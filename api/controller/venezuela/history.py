@@ -1,4 +1,4 @@
-"""Controller de consulta de serie temporal histórica (issue #14)."""
+"""Sub-router de consulta de serie temporal histórica de Venezuela (issues #14, #181)."""
 
 import asyncio
 from datetime import datetime
@@ -7,13 +7,13 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query, status
 
 from api.core.response.response_wrapper import api_response
-from api.models.schemas import (
+from api.db.repositories import currency_repository
+from api.schemas.schemas import (
     BaseResponse,
     CurrencyHistorySchema,
     ErrorResponse,
     PaginationMeta,
 )
-from api.services import bd_service
 from api.utils.constants.constants import Constants as c
 
 router = APIRouter(prefix="/venezuela")
@@ -103,12 +103,12 @@ async def get_currency_history(
             )
 
     normalized_start = (
-        bd_service.normalize_to_caracas_naive(start_date)
+        currency_repository.normalize_to_caracas_naive(start_date)
         if start_date is not None
         else None
     )
     normalized_end = (
-        bd_service.normalize_to_caracas_naive(end_date)
+        currency_repository.normalize_to_caracas_naive(end_date)
         if end_date is not None
         else None
     )
@@ -123,7 +123,7 @@ async def get_currency_history(
         )
 
     items, total = await asyncio.to_thread(
-        bd_service.get_currency_history,
+        currency_repository.get_currency_history,
         code=code,
         platform=platform,
         variant=normalized_variant,

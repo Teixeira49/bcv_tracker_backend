@@ -5,7 +5,6 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 
-from api.controller.venezuela_controller import dollar_service
 from api.core.config.config import get_settings
 from api.core.dependencies import (
     get_telegram_client,
@@ -15,13 +14,11 @@ from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import api_response
 from api.core.telegram import TelegramBotClient, TelegramCommandHandler
 from api.core.telegram.commands import WELCOME_MESSAGE
-from api.models.schemas import BaseResponse, ErrorResponse
+from api.schemas.schemas import BaseResponse, ErrorResponse
 
 logger = get_logger("telegram")
 
 router = APIRouter(prefix="/telegram", tags=["Telegram"])
-telegram_client = TelegramBotClient()
-command_handler = TelegramCommandHandler(dollar_service=dollar_service)
 
 
 async def verify_telegram_webhook_secret(request: Request) -> None:

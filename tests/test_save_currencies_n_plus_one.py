@@ -13,7 +13,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from api.models.bd_currency import Base, Currency, CurrencyType, Platform
-import api.services.bd_service as bd_service
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.utils.constants.constants import Constants as c
 
 
@@ -27,7 +29,7 @@ def in_memory_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     return engine, factory
 
 
@@ -57,10 +59,10 @@ def test_single_select_regardless_of_count(in_memory_db):
     engine, _ = in_memory_db
 
     # Semilla: una fila existente para USD/BCV (calienta catálogo para el engine).
-    bd_service.save_currencies_to_db([_make("USD", "Dólar", c.BCV_NAME, 100.0)])
+    currency_repository.save_currencies_to_db([_make("USD", "Dólar", c.BCV_NAME, 100.0)])
 
     counter = _count_selects(engine)
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         _make("USD", "Dólar", c.BCV_NAME, 110.0),   # update
         _make("EUR", "Euro", c.BCV_NAME, 50.0),      # insert
         _make("CNY", "Yuan", c.BCV_NAME, 7.0),       # insert
@@ -73,9 +75,9 @@ def test_upsert_updates_and_inserts_with_roc(in_memory_db):
     """Actualiza la fila existente (ROC vs valor previo) e inserta las nuevas."""
     _, factory = in_memory_db
 
-    bd_service.save_currencies_to_db([_make("USD", "Dólar", c.BCV_NAME, 100.0)])
+    currency_repository.save_currencies_to_db([_make("USD", "Dólar", c.BCV_NAME, 100.0)])
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         _make("USD", "Dólar", c.BCV_NAME, 110.0),   # 100 -> 110 = +10%
         _make("EUR", "Euro", c.BCV_NAME, 50.0),      # nuevo -> change 0.0
     ])

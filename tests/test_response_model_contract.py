@@ -24,7 +24,8 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from api.main import app
-from api.controller import history_controller, venezuela_controller
+from api.controller import venezuela as venezuela_controller
+from api.core import dependencies
 from api.core.response.response_wrapper import api_response
 from api.utils.constants.constants import Constants as c
 
@@ -83,7 +84,7 @@ def test_all_business_routes_declare_response_model():
     """
     routes = [
         r
-        for r in (*venezuela_controller.router.routes, *history_controller.router.routes)
+        for r in venezuela_controller.router.routes
         if isinstance(r, APIRoute)
     ]
     assert routes, "los routers de Venezuela no exponen rutas"
@@ -98,7 +99,7 @@ def test_response_model_filters_extra_fields(monkeypatch):
     que no pertenece a ``CurrencySchema`` no debe aparecer en la salida real.
     """
     monkeypatch.setattr(
-        venezuela_controller.dollar_service, "getCurrenciesByYadio",
+        dependencies.dollar_service, "getCurrenciesByYadio",
         AsyncMock(return_value=[{
             "code": "USD", "name": "Dolar", "platform": c.YADIO_NAME,
             "value": 100.0, "change": 0.0,
@@ -123,7 +124,7 @@ def test_response_model_rejects_shape_drift(monkeypatch):
     de modo que el drift se detecta en vez de servirse silenciosamente.
     """
     monkeypatch.setattr(
-        venezuela_controller.dollar_service, "getCurrenciesByYadio",
+        dependencies.dollar_service, "getCurrenciesByYadio",
         AsyncMock(return_value=[{"code": "USD"}]),  # faltan campos requeridos
     )
 

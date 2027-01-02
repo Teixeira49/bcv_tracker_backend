@@ -10,18 +10,21 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
+from api.core import dependencies
 import api.core.auth.write_auth as write_auth
 import api.main as main
-import api.services.bd_service as bd_service
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.core.errors.exceptions import SourceEmptyError, SourceTimeoutError
 from api.models.bd_currency import Base, Currency, Platform
-from api.models.market_request import MarketMode, MarketName, PLATFORM_BY_MARKET
+from api.schemas.market_request import MarketMode, MarketName, PLATFORM_BY_MARKET
 from api.utils.constants.constants import Constants as c
 
 
 client = TestClient(main.app, raise_server_exceptions=False)
-svc = ctrl.dollar_service
+svc = dependencies.dollar_service
 V1 = f"{c.API_V1_STR}/venezuela"
 UPDATE_BY_MARKET = f"{V1}/update-currencies"
 
@@ -53,12 +56,11 @@ def isolated_sqlite_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     try:
         yield engine, factory
     finally:
-        bd_service.clear_catalog_cache(engine)
+        db_seed.clear_catalog_cache(engine)
         engine.dispose()
 
 

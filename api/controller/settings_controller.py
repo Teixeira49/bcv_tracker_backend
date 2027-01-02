@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
 from api.core.response.response_wrapper import api_response
-from api.models.schemas import BaseResponse, ErrorResponse
-from api.models.setting_schemas import (
+from api.schemas.schemas import BaseResponse, ErrorResponse
+from api.schemas.setting_schemas import (
     SettingDeleteResponseSchema,
     SettingResponseSchema,
     SettingToggleRequest,

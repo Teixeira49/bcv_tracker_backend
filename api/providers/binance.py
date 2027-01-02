@@ -7,14 +7,14 @@ import httpx
 
 from api.core.errors.exceptions import SourceEmptyError
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.providers.base import (
     CRYPTO_P2P_PAIRS,
     VARIANT_BY_TRADE_TYPE,
     BaseRateProvider,
     ProviderMetadata,
 )
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
+from api.core.config.config import get_settings
 from api.utils.constants.constants import Constants as c
 
 
@@ -53,7 +53,7 @@ class BinanceProvider(BaseRateProvider):
         }
         with self.source_guard():
             response = await self.client.post(
-                endpoints.getParMktP2P(),
+                f"{get_settings().MARKET_DATA_PROVIDER_A_URL}/bapi/c2c/v2/friendly/c2c/adv/search",
                 data=json.dumps(data_payload),
                 headers=headers,
                 client=client,

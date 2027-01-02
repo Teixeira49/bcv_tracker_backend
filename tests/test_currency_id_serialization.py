@@ -8,8 +8,10 @@ from sqlalchemy.pool import StaticPool
 
 import api.main as main
 from api.models.bd_currency import Base, Currency
-from api.models.schemas import CurrencySchema
-import api.services.bd_service as bd_service
+from api.schemas.schemas import CurrencySchema
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
 
@@ -27,8 +29,7 @@ def isolated_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     return engine, factory
 
 
@@ -37,7 +38,7 @@ def test_saved_currencies_endpoint_returns_real_db_id(isolated_db):
     _, factory = isolated_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD",
             "Dólar",

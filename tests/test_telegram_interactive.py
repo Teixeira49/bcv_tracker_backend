@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import api.controller.telegram_controller as tg_ctrl
+from api.core import dependencies
 from api.core.telegram import (
     TelegramBotClient,
     TelegramCommandHandler,
@@ -24,7 +25,9 @@ from api.core.telegram.commands import (
 )
 import api.main as main
 from api.models.bd_currency import Base, Currency
-from api.services import bd_service, dollar_services
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.services import dollar_services
 from api.utils.constants.constants import Constants as c
 
 client = TestClient(main.app)
@@ -41,8 +44,7 @@ def isolated_interactive_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", TestingSessionLocal)
-    monkeypatch.setattr(dollar_services, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:
@@ -52,7 +54,7 @@ def isolated_interactive_db(monkeypatch):
 
 def _seed_five_platforms(SessionFactory):
     with SessionFactory() as session:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.add_all(
             [
                 Currency(
@@ -246,8 +248,8 @@ def test_webhook_handles_callback_query_menus_markets_and_pagination(
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret")
     edit_mock = AsyncMock(return_value=True)
     answer_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "edit_message_text", edit_mock)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "answer_callback_query", answer_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "edit_message_text", edit_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "answer_callback_query", answer_mock)
 
     res = client.post(
         WEBHOOK_URL,
@@ -286,8 +288,8 @@ def test_webhook_handles_unknown_or_malicious_callback_data_safely(
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "tg-secret")
     edit_mock = AsyncMock(return_value=True)
     answer_mock = AsyncMock(return_value=True)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "edit_message_text", edit_mock)
-    monkeypatch.setattr(tg_ctrl.telegram_client, "answer_callback_query", answer_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "edit_message_text", edit_mock)
+    monkeypatch.setattr(dependencies.telegram_client, "answer_callback_query", answer_mock)
 
     res = client.post(
         WEBHOOK_URL,

@@ -1,3 +1,4 @@
+from api.db import session as db_session
 """Issue #111: tabla app_settings, migración Alembic y servicio settings_service."""
 
 from datetime import datetime
@@ -19,7 +20,7 @@ def isolated_db(monkeypatch):
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(settings_service, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:

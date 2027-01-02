@@ -11,15 +11,16 @@ import pytest
 from pydantic import ValidationError
 from fastapi.testclient import TestClient
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
+from api.core import dependencies
 import api.main as main
 from api.services.dollar_services import DollarService
-from api.models.market_request import MarketName, MarketMode, MarketSelection
+from api.schemas.market_request import MarketName, MarketMode, MarketSelection
 from api.utils.constants.constants import Constants as c
 
 
 client = TestClient(main.app, raise_server_exceptions=False)
-svc = ctrl.dollar_service
+svc = dependencies.dollar_service
 UPDATE = f"{c.API_V1_STR}/venezuela/update-currencies"
 SAVED = f"{c.API_V1_STR}/venezuela/saved-currencies"
 

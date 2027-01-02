@@ -1,3 +1,5 @@
+from api.db import session as db_session
+from api.core import dependencies
 """Issue #113: sistema de alertas por correo (Resend HTTP API) y cooldown anti-spam."""
 
 import json
@@ -10,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
 from api.core.alerts import (
     AlertDispatcher,
     AlertEvent,
@@ -35,7 +37,7 @@ def isolated_alerts_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(settings_service, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(db_session, "SessionLocal", TestingSessionLocal)
     try:
         yield TestingSessionLocal
     finally:
@@ -249,7 +251,7 @@ def test_external_source_error_dispatches_alert_without_breaking_502_response(mo
 
     monkeypatch.setattr(main, "dispatch_alert", fake_dispatch)
     monkeypatch.setattr(
-        ctrl.dollar_service,
+        dependencies.dollar_service,
         "getCurrenciesByBCV",
         AsyncMock(side_effect=SourceUnavailableError(c.BCV_NAME, "503")),
     )
@@ -274,9 +276,9 @@ def test_partial_update_207_dispatches_warning_alert(monkeypatch):
         called.append(event)
         return {"alerts.email": True}
 
-    monkeypatch.setattr(ctrl, "dispatch_alert", fake_dispatch)
+    monkeypatch.setattr("api.controller.venezuela.sync.dispatch_alert", fake_dispatch)
     monkeypatch.setattr(
-        ctrl.dollar_service,
+        dependencies.dollar_service,
         "update_from_selection",
         AsyncMock(
             return_value={

@@ -1,13 +1,21 @@
 """Resolución de administradores del bot de Telegram desde ``app_settings`` (issue #171)."""
 
 import asyncio
-from typing import Any, FrozenSet, Optional, Set, Tuple
+from typing import Any, Callable, FrozenSet, Optional, Set, Tuple
 
 from api.core.cache.ttl_cache import TTLCache
 from api.core.logging.logger import get_logger
-from api.services import settings_service
 
 logger = get_logger("telegram.admin")
+
+SettingsGetter = Callable[[str], Optional[dict]]
+_default_settings_getter: Optional[SettingsGetter] = None
+
+
+def set_default_settings_getter(getter: Optional[SettingsGetter]) -> None:
+    """Registra el lector de settings por tópico (cableado desde el Composition Root)."""
+    global _default_settings_getter
+    _default_settings_getter = getter
 
 TELEGRAM_ADMINS_TOPIC = "telegram.admins"
 TELEGRAM_ALERTS_TOPIC = "alerts.telegram"
@@ -51,10 +59,16 @@ def _extract_ids_from_value(raw: Any) -> Set[str]:
     return ids
 
 
-def _load_admin_chat_ids_sync() -> Tuple[FrozenSet[str], bool]:
-    """Carga ``(chat_ids, cacheable)`` desde ``app_settings`` en modo *fail-closed*."""
+def _load_admin_chat_ids_sync(
+    settings_getter: Optional[SettingsGetter] = None,
+) -> Tuple[FrozenSet[str], bool]:
+    """Carga ``(chat_ids, cacheable)`` desde el getter inyectado en modo *fail-closed*."""
+    getter = settings_getter if settings_getter is not None else _default_settings_getter
+    if getter is None:
+        return frozenset(), False
+
     try:
-        admins_setting = settings_service.get_setting(TELEGRAM_ADMINS_TOPIC)
+        admins_setting = getter(TELEGRAM_ADMINS_TOPIC)
     except Exception as exc:
         logger.warning(
             "Error leyendo '%s' para validar admin Telegram: %s",
@@ -75,7 +89,7 @@ def _load_admin_chat_ids_sync() -> Tuple[FrozenSet[str], bool]:
 
     # Fallback: usa alerts.telegram.config.chat_id si aún no se creó telegram.admins.
     try:
-        alerts_setting = settings_service.get_setting(TELEGRAM_ALERTS_TOPIC)
+        alerts_setting = getter(TELEGRAM_ALERTS_TOPIC)
     except Exception as exc:
         logger.warning(
             "Error leyendo '%s' como fallback de admin Telegram: %s",
@@ -95,22 +109,27 @@ def _load_admin_chat_ids_sync() -> Tuple[FrozenSet[str], bool]:
     return frozenset(ids), True
 
 
-async def get_admin_chat_ids() -> FrozenSet[str]:
+async def get_admin_chat_ids(
+    settings_getter: Optional[SettingsGetter] = None,
+) -> FrozenSet[str]:
     """Devuelve el conjunto cacheado (TTL 15m) de ``chat_id`` autorizados."""
     cached = _admin_cache.get(ADMIN_CACHE_KEY)
     if cached is not None:
         return cached
 
-    ids, cacheable = await asyncio.to_thread(_load_admin_chat_ids_sync)
+    ids, cacheable = await asyncio.to_thread(_load_admin_chat_ids_sync, settings_getter)
     if cacheable:
         _admin_cache.set(ADMIN_CACHE_KEY, ids, ADMIN_CACHE_TTL_SECONDS)
     return ids
 
 
-async def is_admin_chat_id(chat_id: Any) -> bool:
+async def is_admin_chat_id(
+    chat_id: Any,
+    settings_getter: Optional[SettingsGetter] = None,
+) -> bool:
     """Indica si ``chat_id`` pertenece a los administradores configurados (*fail-closed*)."""
     normalized = _normalize_chat_id(chat_id)
     if not normalized:
         return False
-    admin_ids = await get_admin_chat_ids()
+    admin_ids = await get_admin_chat_ids(settings_getter=settings_getter)
     return normalized in admin_ids

@@ -13,8 +13,10 @@ from sqlalchemy.pool import StaticPool
 
 import api.main as main
 from api.models.bd_currency import Base, Country, Currency, CurrencyType, Platform
-from api.models.schemas import CurrencySchema
-import api.services.bd_service as bd_service
+from api.schemas.schemas import CurrencySchema
+from api.db import session as db_session
+from api.db import seed as db_seed
+from api.db.repositories import currency_repository
 from api.services.dollar_services import DollarService
 from api.utils.constants.constants import Constants as c
 
@@ -32,8 +34,7 @@ def normalized_db(monkeypatch):
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    monkeypatch.setattr(bd_service, "SessionLocal", factory)
-    monkeypatch.setattr("api.services.dollar_services.SessionLocal", factory)
+    monkeypatch.setattr(db_session, "SessionLocal", factory)
     return engine, factory
 
 
@@ -62,7 +63,7 @@ def test_check_constraints_reject_invalid_enums(normalized_db):
     _, factory = normalized_db
     session = factory()
     try:
-        catalog = bd_service.ensure_reference_catalog(session)
+        catalog = db_seed.ensure_reference_catalog(session)
         session.commit()
 
         # asset_type inválido
@@ -108,7 +109,7 @@ def test_five_tuple_allows_dolarapi_official_and_parallel_and_multi_country(norm
     _, factory = normalized_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD", "Dólar", 100.0, c.DOLARAPI_NAME, variant=c.VARIANT_NA, market_type=c.MARKET_TYPE_OFFICIAL
         ),
@@ -123,7 +124,7 @@ def test_five_tuple_allows_dolarapi_official_and_parallel_and_multi_country(norm
         ),
     ])
     # Segunda corrida actualiza cada serie contra sí misma sin colisiones
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD", "Dólar", 110.0, c.DOLARAPI_NAME, variant=c.VARIANT_NA, market_type=c.MARKET_TYPE_OFFICIAL
         ),
@@ -146,7 +147,7 @@ async def test_live_roc_keys_by_five_tuple(normalized_db):
     _ = normalized_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency(
             "USD", "Dólar", 100.0, c.DOLARAPI_NAME, variant=c.VARIANT_NA, market_type=c.MARKET_TYPE_OFFICIAL
         ),
@@ -176,7 +177,7 @@ async def test_db_reads_issue_single_joined_query_and_resolve_platform_logo(norm
     engine, factory = normalized_db
     service = DollarService()
 
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USD", "Dólar", 50.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL, source_date="2026-12-28"),
         service.createCurrency("EUR", "Euro", 55.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL, source_date="2026-12-28"),
         service.createCurrency("CNY", "Yuan", 7.0, c.BCV_NAME, market_type=c.MARKET_TYPE_OFFICIAL, source_date="2026-12-28"),
@@ -224,7 +225,7 @@ def test_market_type_na_serializes_as_null_in_json():
 def test_saved_currencies_endpoint_returns_null_when_market_type_na(normalized_db, monkeypatch):
     _ = normalized_db
     service = DollarService()
-    bd_service.save_currencies_to_db([
+    currency_repository.save_currencies_to_db([
         service.createCurrency("USD", "Dólar", 100.0, c.DOLARAPI_NAME, variant=c.VARIANT_NA, market_type=c.MARKET_TYPE_NA),
         service.createCurrency("USD", "Dólar", 105.0, c.DOLARAPI_NAME, variant=c.VARIANT_NA, market_type=c.MARKET_TYPE_OFFICIAL),
     ])

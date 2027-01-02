@@ -11,7 +11,7 @@ from api.core.errors.exceptions import (
     SourceParsingError,
     SourceUnavailableError,
 )
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
 from api.providers import (
     AirtmProvider,
     BaseRateProvider,

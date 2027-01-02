@@ -5,14 +5,15 @@ from unittest.mock import AsyncMock
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-import api.controller.venezuela_controller as ctrl
+from api.controller import venezuela as ctrl
+from api.core import dependencies
 import api.main as main
 from api.core.config.config import Config
 from api.utils.constants.constants import Constants as c
 
 
 client = TestClient(main.app, raise_server_exceptions=False)
-svc = ctrl.dollar_service
+svc = dependencies.dollar_service
 
 
 def test_get_cors_origins_defaults_when_unset(monkeypatch):

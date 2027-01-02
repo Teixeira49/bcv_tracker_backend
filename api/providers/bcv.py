@@ -6,9 +6,9 @@ from bs4 import BeautifulSoup
 
 from api.core.errors.exceptions import SourceParsingError
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
+from api.core.config.config import get_settings
 from api.providers.base import BaseRateProvider, ProviderMetadata, RawDatedRates
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
 from api.utils.constants.constants import Constants as c
 from api.utils.constants.scrapping_tags import ScrappingTags as tag
 
@@ -94,7 +94,7 @@ class BcvProvider(BaseRateProvider):
         """Obtiene por scraping únicamente la tasa oficial del dólar (USD) del BCV."""
         with self.source_guard():
             content = await self.client.get_content(
-                endpoints.OFF_MKT,
+                f"{get_settings().OFFICIAL_MARKET_DATA_PROVIDER_URL}/",
                 verify=c.BCV_VERIFY_TLS,
                 use_proxy=True,
             )
@@ -104,7 +104,7 @@ class BcvProvider(BaseRateProvider):
         """Obtiene la fecha de vigencia y todas las divisas oficiales del BCV."""
         with self.source_guard():
             content = await self.client.get_content(
-                endpoints.OFF_MKT,
+                f"{get_settings().OFFICIAL_MARKET_DATA_PROVIDER_URL}/",
                 verify=c.BCV_VERIFY_TLS,
                 use_proxy=True,
             )

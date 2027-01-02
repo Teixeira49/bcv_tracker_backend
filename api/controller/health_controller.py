@@ -10,8 +10,9 @@ from api.core.auth.rate_limit import enforce_write_rate_limit
 from api.core.auth.write_auth import verify_write_access
 from api.core.logging.logger import get_logger
 from api.core.response.response_wrapper import error_response
-from api.models.schemas import ErrorResponse
-from api.services import bd_service, provider_health_service
+from api.schemas.schemas import ErrorResponse
+from api.db import session as db_session
+from api.services import provider_health_service
 from api.utils.constants.constants import Constants as c
 from api.utils.html.health_html import health_html
 
@@ -98,7 +99,7 @@ async def health_check():
 async def readiness_check():
     """Verifica conectividad real con la base de datos sin bloquear el event loop."""
     try:
-        is_ready = await asyncio.to_thread(bd_service.check_db_ready)
+        is_ready = await asyncio.to_thread(db_session.check_db_ready)
     except Exception:
         logger.exception("Fallo en readiness check al consultar la base de datos")
         return error_response(

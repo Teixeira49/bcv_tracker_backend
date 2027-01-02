@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 import pytest
 
 import api.main as main
-from api.services import bd_service
+from api.db import session as db_session
+from api.db.repositories import currency_repository
 from api.utils.constants.constants import Constants as c
 
 client = TestClient(main.app, raise_server_exceptions=False)
@@ -24,7 +25,7 @@ def test_health_liveness_does_not_query_db(monkeypatch):
         called = True
         return True
 
-    monkeypatch.setattr(bd_service, "check_db_ready", _boom)
+    monkeypatch.setattr(db_session, "check_db_ready", _boom)
 
     res = client.get("/health")
 
@@ -48,7 +49,7 @@ def test_health_ready_rejects_missing_credentials(monkeypatch):
         called = True
         return True
 
-    monkeypatch.setattr(bd_service, "check_db_ready", _boom)
+    monkeypatch.setattr(db_session, "check_db_ready", _boom)
 
     res = client.get("/health/ready")
 
@@ -67,7 +68,7 @@ def test_health_ready_rejects_invalid_bearer_token(monkeypatch):
         called = True
         return True
 
-    monkeypatch.setattr(bd_service, "check_db_ready", _boom)
+    monkeypatch.setattr(db_session, "check_db_ready", _boom)
 
     res = client.get("/health/ready", headers={"Authorization": "Bearer wrong-key"})
 
@@ -86,7 +87,7 @@ def test_health_ready_enforces_rate_limit(monkeypatch):
         calls += 1
         return True
 
-    monkeypatch.setattr(bd_service, "check_db_ready", _ok_ready)
+    monkeypatch.setattr(db_session, "check_db_ready", _ok_ready)
 
     for _ in range(c.WRITE_RATE_LIMIT_MAX_REQUESTS):
         res = client.get("/health/ready", headers=_AUTH_HEADERS)
@@ -108,7 +109,7 @@ def test_health_ready_returns_200_when_db_is_healthy(monkeypatch):
         caller_threads.append(threading.get_ident())
         return True
 
-    monkeypatch.setattr(bd_service, "check_db_ready", _ok_ready)
+    monkeypatch.setattr(db_session, "check_db_ready", _ok_ready)
 
     main_thread = threading.get_ident()
     res = client.get("/health/ready", headers=_AUTH_HEADERS)
@@ -131,7 +132,7 @@ def test_health_ready_returns_503_when_db_raises(monkeypatch):
     def _failing_ready():
         raise ConnectionError(f"could not connect to {secret_dsn}")
 
-    monkeypatch.setattr(bd_service, "check_db_ready", _failing_ready)
+    monkeypatch.setattr(db_session, "check_db_ready", _failing_ready)
 
     res = client.get("/health/ready", headers=_AUTH_HEADERS)
 
@@ -146,7 +147,7 @@ def test_health_ready_returns_503_when_db_raises(monkeypatch):
 def test_health_ready_returns_503_when_check_returns_false(monkeypatch):
     """GET /health/ready devuelve 503 si check_db_ready retorna False."""
     monkeypatch.setenv("UPDATE_API_KEY", _TEST_API_KEY)
-    monkeypatch.setattr(bd_service, "check_db_ready", lambda: False)
+    monkeypatch.setattr(db_session, "check_db_ready", lambda: False)
 
     res = client.get("/health/ready", headers=_AUTH_HEADERS)
 
@@ -157,8 +158,8 @@ def test_health_ready_returns_503_when_check_returns_false(monkeypatch):
 def test_check_db_ready_executes_select_1_and_closes_session():
     """check_db_ready ejecuta SELECT 1 y cierra la sesión incluso ante fallo."""
     fake_session = MagicMock()
-    with patch("api.services.bd_service.SessionLocal", return_value=fake_session):
-        assert bd_service.check_db_ready() is True
+    with patch("api.db.session.SessionLocal", return_value=fake_session):
+        assert db_session.check_db_ready() is True
 
     fake_session.execute.assert_called_once()
     executed_sql = str(fake_session.execute.call_args.args[0])
@@ -167,9 +168,9 @@ def test_check_db_ready_executes_select_1_and_closes_session():
 
     failing_session = MagicMock()
     failing_session.execute.side_effect = RuntimeError("db down")
-    with patch("api.services.bd_service.SessionLocal", return_value=failing_session):
+    with patch("api.db.session.SessionLocal", return_value=failing_session):
         try:
-            bd_service.check_db_ready()
+            db_session.check_db_ready()
             assert False, "Se esperaba que propagara RuntimeError"
         except RuntimeError:
             pass

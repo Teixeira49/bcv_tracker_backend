@@ -8,9 +8,9 @@ from api.core.client.http_client import HttpClient, _scraping_proxy_config
 from api.core.errors.exceptions import SourceEmptyError, SourceParsingError
 from api.core.logging.logger import get_logger
 from api.models.bd_currency import Currency
-from api.models.market_request import MarketName
+from api.schemas.market_request import MarketName
+from api.core.config.config import get_settings
 from api.providers.base import BaseRateProvider, ProviderMetadata, RawDatedRates
-from api.services.dollar_endpoints import DollarEndpoints as endpoints
 from api.utils.constants.constants import Constants as c
 from api.utils.constants.scrapping_tags import ScrappingTags as tag
 
@@ -48,10 +48,13 @@ class ExchangeMonitorProvider(BaseRateProvider):
         }
         if proxy_url:
             client_kwargs["proxy"] = proxy_url
+        page_url = f"{get_settings().MARKET_DATA_PROVIDER_F_URL}/dolar-venezuela"
+        origin = get_settings().MARKET_DATA_PROVIDER_F_URL or ""
+        data_url = f"{get_settings().MARKET_DATA_PROVIDER_F_URL}/data/rates/ve"
         try:
             async with httpx.AsyncClient(**client_kwargs) as ephemeral:
                 html = await self.client.get_content(
-                    endpoints.EXCHANGE_MONITOR_PAGE,
+                    page_url,
                     client=ephemeral,
                 )
                 soup = BeautifulSoup(html, c.F_HTML)
@@ -66,12 +69,12 @@ class ExchangeMonitorProvider(BaseRateProvider):
                 headers = {
                     "X-CSRF-Token": str(token),
                     "X-Requested-With": "XMLHttpRequest",
-                    "Referer": endpoints.EXCHANGE_MONITOR_PAGE,
-                    "Origin": endpoints.EXCHANGE_MONITOR_ORIGIN,
+                    "Referer": page_url,
+                    "Origin": origin,
                     "Accept": c.EM_ACCEPT,
                 }
                 payload = await self.client.post(
-                    endpoints.getExchangeMonitorData(),
+                    data_url,
                     data={c.EM_TIMEZONE_KEY: c.EM_TIMEZONE},
                     headers=headers,
                     client=ephemeral,
