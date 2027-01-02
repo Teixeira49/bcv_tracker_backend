@@ -223,26 +223,28 @@ Las principales librerías utilizadas en este proyecto son:
 
 ### Despliegue con Docker
 
-El proyecto incluye un `Dockerfile` y un `docker-compose.yml` para levantar un entorno reproducible (API + PostgreSQL) sin instalar Python ni una base de datos en tu máquina.
+El proyecto incluye un `Dockerfile` y un `docker-compose.yml` para levantar un entorno reproducible (API + migraciones Alembic + PostgreSQL) sin instalar Python ni una base de datos en tu máquina.
 
 1. **Prepara las variables de entorno**:
    ```bash
    cp .env.example .env
    ```
-   Rellena las URLs de los proveedores (`OFFICIAL_MARKET_DATA_PROVIDER_URL`, `MARKET_DATA_PROVIDER_*_URL`). **No** hace falta que ajustes `DATABASE_URL`: `docker-compose.yml` la sobreescribe para apuntar al servicio de base de datos que levanta él mismo (credenciales configurables con `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`).
+   Rellena las variables requeridas (`OFFICIAL_MARKET_DATA_PROVIDER_URL`, `MARKET_DATA_PROVIDER_*_URL`, etc.; ver `.env.example` para `ENV`, `LOG_LEVEL`, `LOG_FORMAT`, `CORS_ORIGINS`, `UPDATE_API_KEY`, `QSTASH_*`, `RESEND_API_KEY`, `TELEGRAM_*` y `SCRAPING_PROXY_*`). **No** hace falta que ajustes `DATABASE_URL`: `docker-compose.yml` la sobreescribe para apuntar al servicio `db` (credenciales configurables con `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`). Por defecto el compose establece `ENV=development` (logs en texto, sobreescribible vía entorno o `.env`).
 
-2. **Levanta la app y la base de datos**:
+2. **Levanta la base de datos, migraciones y la app**:
    ```bash
    docker compose up --build
    ```
-   La API queda disponible en `http://localhost:8000` (Swagger en `/docs`, ReDoc en `/redoc`) y PostgreSQL en `localhost:5432`. Al arrancar, la app ejecuta `init_db()` (create_all idempotente) para garantizar las tablas; Alembic sigue siendo la fuente de verdad del esquema versionado (`alembic upgrade head`).
+   Alembic es la única fuente de verdad del esquema en PostgreSQL (`init_db()` **no** se ejecuta en producción). El servicio one-shot `migrate` corre automáticamente `alembic upgrade head` en cuanto `db` está `healthy`, y `app` inicia únicamente cuando las migraciones completan con éxito. La API queda disponible en `http://localhost:8000` (Swagger en `/docs`, ReDoc en `/redoc`, healthcheck en `/health`) y PostgreSQL en `localhost:5432`.
 
-3. **Solo la imagen de la app** (si ya tienes tu propia base de datos): construye y ejecuta el `Dockerfile` directamente, inyectando las variables de entorno con `--env-file`:
+3. **Solo la imagen de la app** (despliegue standalone con tu propia base de datos): construye la imagen, ejecuta las migraciones de forma explícita y luego arranca el contenedor:
    ```bash
    docker build -t dolartracker .
+   docker run --rm --env-file .env dolartracker alembic upgrade head
    docker run --env-file .env -p 8000:8000 dolartracker
    ```
-   > En este modo, `DATABASE_URL` debe apuntar a una instancia de PostgreSQL accesible desde el contenedor.
+   > - **Puerto dinámico (`PORT`):** tanto el `CMD` (`exec uvicorn ... --port ${PORT:-8000} --proxy-headers`) como el `HEALTHCHECK` respetan la variable `PORT` que inyectan plataformas PaaS (Render, Railway, Cloud Run, Fly.io, etc.). Se mantiene un único worker por defecto porque `TTLCache` y `SlidingWindowRateLimiter` viven en memoria por proceso.
+   > - **Pooler de conexiones:** en PostgreSQL, `api/db/session.py` usa `NullPool` (pensado para entornos serverless). Si despliegas en un contenedor de larga duración contra PostgreSQL gestionado (p. ej. Neon), apunta `DATABASE_URL` al endpoint con pooler (`-pooler` / PgBouncer).
 
 ### Despliegue en Vercel
 Este proyecto está configurado para Vercel. Solo necesitas conectar tu repositorio a Vercel y se detectará automáticamente el archivo `vercel.json` y la aplicación en `api/main.py`.
