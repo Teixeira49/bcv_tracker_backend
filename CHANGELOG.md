@@ -5,6 +5,16 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.2.3] - 2027-01-01
+
+_The Python 3.12 CI & Docker Modernization Patch. Detalle completo en [`docs/release/RELEASE_v4.2.3.md`](docs/release/RELEASE_v4.2.3.md)._
+
+### Changed
+- **Alineación de Python en CI y Dockerfile**: actualizado `.github/workflows/tests.yml` de Python `3.10` a `3.12` (preservando el nombre exacto del check obligatorio `pytest` del Ruleset `Protect main (Production)`) y actualizada la sección `Requisitos Previos` en `README.md` (#200, PR #203 / #206).
+- **Modernización de `Dockerfile` y `.dockerignore`**: añadido `tzdata` con `DEBIAN_FRONTEND=noninteractive` para resolver `ZoneInfo("America/Caracas")` sin caer a UTC, usuario no-root `appuser` (UID 1000) antes de `COPY --chown=appuser:appuser . .`, `HEALTHCHECK` con stdlib de Python (`urllib.request`) tolerante a `PORT=""` (`os.environ.get("PORT") or "8000"`), `CMD` con `exec uvicorn ... --port "${PORT:-8000}" --proxy-headers` (1 worker) y `.dockerignore` recortado con patrones recursivos (`**/__pycache__/`, `**/*.pyc`, `**/*.pyo`, `**/*.pyd`, `**/.DS_Store`) (#201, PR #204 / #206).
+- **Migraciones automáticas y healthcheck en `docker-compose.yml`**: añadido servicio one-shot `migrate` (`alembic upgrade head`) antes de `app`, `ENV: ${ENV:-development}` por defecto, `${PORT:-8000}:${PORT:-8000}`, `healthcheck` en `app` con stdlib de Python, `image: dolartracker:local` compartido y actualizada la sección `Despliegue con Docker` en `README.md` (#202, PR #205 / #206).
+- `Constants.VERSION` actualizado a `4.2.3`.
+
 ## [4.2.2] - 2027-01-01
 
 _The Layered Architecture Follow-up & Visual Stack Patch. Detalle completo en [`docs/release/RELEASE_v4.2.2.md`](docs/release/RELEASE_v4.2.2.md)._
@@ -302,6 +312,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.2.3]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.2.2...v4.2.3
 [4.2.2]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.2.1...v4.2.2
 [4.2.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.2.0...v4.2.1
 [4.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.1.0...v4.2.0
