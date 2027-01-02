@@ -44,10 +44,7 @@ from api.providers import (
     build_default_registry,
 )
 from api.core.alerts import dispatch_alert
-from api.db.repositories.currency_repository import (
-    CurrencyRepository,
-    save_currencies_to_db,
-)
+from api.db.repositories.currency_repository import CurrencyRepository
 from api.services import provider_health_service
 from api.utils.constants.constants import Constants as c
 from api.utils.helpers.helper import Helper
@@ -790,7 +787,9 @@ class DollarService:
             return {"message": "No currencies provided to save.", "updated_count": 0}
 
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, save_currencies_to_db, currencies)
+        await loop.run_in_executor(
+            None, self.currency_repository.save_currencies, currencies
+        )
         return {
             "message": f"Successfully processed {len(currencies)} currencies for DB update.",
             "updated_count": len(currencies),
