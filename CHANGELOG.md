@@ -5,6 +5,19 @@ Todos los cambios notables de este proyecto se documentan en este archivo.
 El formato está basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/),
 y el proyecto sigue [Semantic Versioning](https://semver.org/lang/es/).
 
+## [4.2.1] - 2027-01-01
+
+_The Layered Architecture Patch. Detalle completo en [`docs/release/RELEASE_v4.2.1.md`](docs/release/RELEASE_v4.2.1.md)._
+
+### Changed
+- **Proveedores autocontenidos**: eliminado `api/services/dollar_endpoints.py`; los 9 proveedores en `api/providers/` resuelven sus propias URLs dinámicamente desde `get_settings()` (#177, PR #189).
+- **Separación ORM vs. Pydantic**: movidos `schemas.py`, `setting_schemas.py` y `market_request.py` a `api/schemas/` (con `api/schemas/__init__.py`) y migrados todos los imports en `api/` y `tests/`; `api/models/` conserva únicamente modelos SQLAlchemy (#178, PR #189).
+- **Capa dedicada `api/db/`**: creados `api/db/session.py`, `api/db/seed.py`, `api/db/repositories/currency_repository.py` y `api/db/repositories/provider_health_repository.py`; `DollarService` recibe `currency_repository` concreto opcional por constructor y eliminado `api/services/bd_service.py` (#179, PR #189).
+- **Composition Root limpio**: `api/core/dependencies.py` asume la propiedad exclusiva de `dollar_service`, `telegram_client` y `command_handler`, eliminando todos los imports invertidos `core -> controller`, `core(no dependencies) -> services` y `controller -> controller` (#180, PR #189).
+- **Sub-routers por país (`api/controller/venezuela/`)**: dividido `venezuela_controller.py` e integrado `history_controller.py` en `api/controller/venezuela/` (`__init__.py`, `responses.py`, `live.py`, `sync.py`, `history.py`) preservando intactos los contratos HTTP y OpenAPI (#181, PR #189).
+- **Documentación arquitectónica**: añadida la decisión [`docs/architecture/layered-architecture.md`](docs/architecture/layered-architecture.md) y actualizados `README.md` y `CONTRIBUTING.md` tras auditoría automatizada contra el código real (#182, PR #189).
+- `Constants.VERSION` actualizado a `4.2.1`.
+
 ## [4.2.0] - 2027-01-01
 
 _The Observability, Proxy & Protection Update. Detalle completo en [`docs/release/RELEASE_v4.2.0.md`](docs/release/RELEASE_v4.2.0.md)._
@@ -276,6 +289,7 @@ _The Professionalization Update. Detalle completo en [`docs/release/RELEASE_v1.1
 - Manejo de errores en la importación del router.
 - Simplificación de la lógica de comparación de fechas.
 
+[4.2.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.2.0...v4.2.1
 [4.2.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.1...v4.1.0
 [4.0.1]: https://github.com/Teixeira49/bcv_tracker_backend/compare/v4.0.0...v4.0.1
