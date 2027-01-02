@@ -67,6 +67,12 @@ flowchart TD
     Session --> Postgres[("PostgreSQL (Neon)")]
 ```
 
+### Diagrama del Stack Tecnológico
+
+<p align="center">
+  <img src="docs/assets/tech-stack.svg" alt="DolarTracker Tech Stack" width="100%" />
+</p>
+
 ## 📦 Dependencias Requeridas
 
 Las principales librerías utilizadas en este proyecto son:
