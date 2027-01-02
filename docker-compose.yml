@@ -1,12 +1,22 @@
 # Entorno reproducible de DolarTracker para desarrollo local.
 #
-# Levanta:
-#   - db:  PostgreSQL (base de datos que la app usa para persistir tasas).
-#   - app: la API FastAPI construida desde el Dockerfile.
+# Levanta en orden:
+#   - db:      PostgreSQL 16 (base de datos para persistir tasas y catálogos).
+#   - migrate: servicio one-shot que ejecuta `alembic upgrade head` (única
+#              fuente de verdad del esquema) cuando `db` está healthy.
+#   - app:     API FastAPI construida desde el Dockerfile; arranca solo si
+#              `migrate` completó exitosamente.
+#
+# Variables de entorno:
+#   - Se cargan desde `.env` (ver `.env.example`): URLs de proveedores,
+#     `ENV`, `LOG_LEVEL`, `LOG_FORMAT`, `CORS_ORIGINS`, `UPDATE_API_KEY`,
+#     `QSTASH_*`, `RESEND_API_KEY`, `TELEGRAM_*` y `SCRAPING_PROXY_*`.
+#   - `DATABASE_URL` se sobreescribe abajo para apuntar al servicio `db`.
+#   - `ENV` cae por defecto a `development` para logs legibles en local
+#     (sobreescribible vía entorno o `.env`).
 #
 # Uso:
-#   cp .env.example .env   # rellena las URLs de proveedores; las creds de la BD
-#                          # las provee este compose (variables POSTGRES_*).
+#   cp .env.example .env
 #   docker compose up --build
 #
 # La app queda en http://localhost:8000 (Swagger en /docs, ReDoc en /redoc).
@@ -28,21 +38,42 @@ services:
       timeout: 5s
       retries: 5
 
-  app:
+  migrate:
     build: .
-    ports:
-      - "8000:8000"
-    # Las URLs de los proveedores (MARKET_DATA_PROVIDER_*_URL, OFFICIAL_*) se
-    # toman del .env local. DATABASE_URL se sobreescribe abajo para apuntar al
-    # servicio `db` de este compose (los valores de `environment` tienen
-    # prioridad sobre los del env_file).
+    image: dolartracker:local
+    command: ["alembic", "upgrade", "head"]
     env_file:
       - .env
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-dolartracker}:${POSTGRES_PASSWORD:-dolartracker}@db:5432/${POSTGRES_DB:-dolartracker}
+      ENV: ${ENV:-development}
     depends_on:
       db:
         condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .
+    image: dolartracker:local
+    ports:
+      - "${PORT:-8000}:${PORT:-8000}"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-dolartracker}:${POSTGRES_PASSWORD:-dolartracker}@db:5432/${POSTGRES_DB:-dolartracker}
+      ENV: ${ENV:-development}
+      PORT: ${PORT:-8000}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\") or \"8000\"}/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   pgdata:

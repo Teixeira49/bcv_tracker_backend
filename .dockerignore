@@ -1,25 +1,45 @@
 # Entornos y cachés locales
 venv/
 .venv/
-__pycache__/
-*.pyc
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
 .pytest_cache/
+.mypy_cache/
 
-# Control de versiones y metadatos
+# Control de versiones, CI y metadatos del SO
 .git/
 .gitignore
+.github/
+**/.DS_Store
 
 # Secretos y configuración local (NUNCA dentro de la imagen)
 .env
 .env.*
 !.env.example
 
-# Artefactos de despliegue/herramientas ajenos a la imagen
+# Tooling agéntico y plataformas ajenas al contenedor
+.agents/
+.claude/
 .vercel/
-docs/pull-requests/
-*.md
-!README.md
+skills-lock.json
+vercel.json
 
-# Misceláneos
+# Tests y dependencias de desarrollo
+tests/
+pytest.ini
+requirements-dev.txt
+
+# Documentación y diseño (no necesarios en runtime)
+design/
+docs/
+*.md
+
+# Metadatos Docker y misceláneos
+Dockerfile
+docker-compose.yml
+.dockerignore
+scripts/promote.sh
 image.png
 git_history.txt
